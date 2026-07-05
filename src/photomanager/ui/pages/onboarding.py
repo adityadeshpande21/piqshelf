@@ -1,12 +1,48 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from pathlib import Path
 
-from nicegui import app, ui
+import webview
+from nicegui import app as ngapp
+from nicegui import ui
 
 from photomanager.services import lifecycle as svc
 from photomanager.services.context import AppContext
+
+
+async def _pick_folder() -> Path | None:
+    """Show a native macOS folder picker.
+
+    Tries NiceGUI's async native dialog first (properly integrated with the
+    pywebview window). Falls back to osascript when native window is not yet
+    available (e.g. browser/non-native mode).
+    """
+    mw = ngapp.native.main_window
+    if mw is not None:
+        try:
+            result = await mw.create_file_dialog(webview.FileDialog.FOLDER)
+            if result:
+                return Path(result[0])
+            return None
+        except Exception:
+            pass
+
+    # osascript fallback
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "osascript", "-e", "POSIX path of (choose folder)",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await proc.communicate()
+        if proc.returncode == 0:
+            return Path(stdout.decode().strip())
+    except Exception:
+        pass
+
+    return None
 
 
 def render_onboarding(ctx: AppContext, on_done: Callable[[], None]) -> None:
@@ -20,20 +56,9 @@ def render_onboarding(ctx: AppContext, on_done: Callable[[], None]) -> None:
         status_label = ui.label("").classes("text-red-500 text-sm")
 
         async def pick_folder() -> None:
-            try:
-                result = await app.native.main_window.create_file_dialog(
-                    allow_multiple=False, directory=True
-                )
-                if not result:
-                    return
-                folder = Path(result[0] if isinstance(result, list) else result)
-            except Exception:
-                folder_str = await ui.run_javascript(
-                    'prompt("Enter photos folder path:")'
-                )
-                if not folder_str:
-                    return
-                folder = Path(folder_str)
+            folder = await _pick_folder()
+            if folder is None:
+                return
 
             try:
                 svc.choose_source(folder, ctx.settings)
