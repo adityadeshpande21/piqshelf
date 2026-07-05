@@ -1,0 +1,11 @@
+SCHEMA_VERSION = 1
+
+SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({
+    ".jpg", ".jpeg", ".png", ".heic", ".heif", ".tif", ".tiff", ".webp",
+})
+
+THUMB_SIZE: tuple[int, int] = (256, 256)
+SCAN_CURSOR_KEY = "scan_cursor"
+SCHEMA_VERSION_KEY = "schema_version"
+EMBED_CURSOR_KEY = "embed_cursor"
+SOURCE_PATH_KEY = "source_path"

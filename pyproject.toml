@@ -1,0 +1,89 @@
+[project]
+name = "piqshelf"
+version = "0.1.0"
+description = "Local-first photo management for macOS"
+requires-python = ">=3.14"
+dependencies = [
+    "nicegui>=2.0.0",
+    "Pillow>=11.0.0",
+    "pillow-heif>=0.20.0",
+    "pywebview>=6.2.1",
+    "reverse-geocoder>=1.5.1",
+]
+
+[project.scripts]
+piqshelf = "photomanager.ui.app:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/photomanager"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.9.0",
+    "mypy>=1.14.0",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+    "import-linter>=2.1",
+]
+
+[tool.ruff]
+src = ["src"]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.importlinter]
+root_packages = ["photomanager"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "UI must not directly import data, indexing, or ai"
+type = "forbidden"
+source_modules = ["photomanager.ui"]
+forbidden_modules = [
+    "photomanager.data",
+    "photomanager.indexing",
+    "photomanager.ai",
+]
+# These transitive paths are intentional: services/indexing mediates access to data/ai
+ignore_imports = [
+    "photomanager.services.context -> photomanager.data.*",
+    "photomanager.services.context -> photomanager.ai.*",
+    "photomanager.services.lifecycle -> photomanager.data.*",
+    "photomanager.services.lifecycle -> photomanager.indexing.*",
+    "photomanager.services.lifecycle -> photomanager.ai.*",
+    "photomanager.services.photos -> photomanager.data.*",
+    "photomanager.indexing.pipeline -> photomanager.data.*",
+    "photomanager.indexing.pipeline -> photomanager.ai.*",
+    "photomanager.data.photo_repository -> photomanager.search.*",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain must import nothing internal"
+type = "forbidden"
+source_modules = ["photomanager.domain"]
+forbidden_modules = [
+    "photomanager.data",
+    "photomanager.indexing",
+    "photomanager.ai",
+    "photomanager.system",
+    "photomanager.services",
+    "photomanager.search",
+    "photomanager.ui",
+    "photomanager.config",
+]

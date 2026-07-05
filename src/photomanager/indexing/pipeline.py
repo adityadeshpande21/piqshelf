@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+
+from photomanager.ai.protocols import TaggerProvider
+from photomanager.config.settings import Settings
+from photomanager.data.photo_repository import PhotoRepository
+from photomanager.domain.entities import Photo
+from photomanager.domain.enums import PhotoStatus
+from photomanager.indexing.exif import extract_exif
+from photomanager.indexing.geocode import reverse_geocode
+from photomanager.indexing.hasher import compute_hash, fast_path_changed
+from photomanager.indexing.thumbnails import generate_thumbnail
+
+
+def process_file(
+    path: Path,
+    repo: PhotoRepository,
+    tagger: TaggerProvider,
+    settings: Settings,
+    write_conn: sqlite3.Connection,
+) -> Photo:
+    """Process a single file through the indexing pipeline. One transaction per file."""
+    st = path.stat()
+    mtime = int(st.st_mtime_ns // 1_000_000_000)
+    filesize = st.st_size
+
+    # Fast path: unchanged file already in index
+    existing_by_path = repo.by_path(path)
+    if (
+        existing_by_path is not None
+        and existing_by_path.status == PhotoStatus.INDEXED
+        and not fast_path_changed(path, existing_by_path)
+    ):
+        return existing_by_path
+
+    content_hash = compute_hash(path)
+
+    # Move detection: hash exists at a different path
+    existing_by_hash = repo.by_hash(content_hash)
+    if existing_by_hash is not None and existing_by_hash.path != path:
+        repo.update_path(existing_by_hash.id, path)
+        return repo.by_hash(content_hash) or existing_by_hash
+
+    exif_data = extract_exif(path)
+    place = reverse_geocode(exif_data.latitude, exif_data.longitude)
+
+    try:
+        thumb_path = generate_thumbnail(path, settings.thumbs_dir, content_hash)
+    except Exception:
+        thumb_path = None
+
+    tags = tagger.tag(path)
+
+    photo = Photo(
+        id=0,
+        content_hash=content_hash,
+        path=path,
+        filename=path.name,
+        mtime=mtime,
+        filesize=filesize,
+        status=PhotoStatus.INDEXED,
+        taken_at=exif_data.taken_at,
+        latitude=exif_data.latitude,
+        longitude=exif_data.longitude,
+        place=place,
+        camera=exif_data.camera,
+        width=exif_data.width,
+        height=exif_data.height,
+        thumb_path=thumb_path,
+        indexed_at=datetime.now(tz=UTC),
+    )
+
+    photo_id = repo.upsert(photo)
+    photo.id = photo_id
+
+    # Tags are stored in Phase 1b; null_provider returns [] so this is a no-op for 1a
+    _ = tags
+
+    return photo

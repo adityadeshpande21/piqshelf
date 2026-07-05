@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from photomanager.search.filters import FilterSet
+
+
+def build_where(filters: FilterSet) -> tuple[str, list[Any]]:
+    clauses: list[str] = ["status = 'indexed'"]
+    params: list[Any] = []
+
+    if filters.date_range is not None:
+        dr = filters.date_range
+        if dr.start is not None:
+            import datetime
+            start_ts = int(datetime.datetime.combine(dr.start, datetime.time.min).timestamp())
+            clauses.append("taken_at >= ?")
+            params.append(start_ts)
+        if dr.end is not None:
+            import datetime
+            end_ts = int(datetime.datetime.combine(dr.end, datetime.time.max).timestamp())
+            clauses.append("taken_at <= ?")
+            params.append(end_ts)
+
+    if filters.place:
+        clauses.append("place LIKE ?")
+        params.append(f"%{filters.place}%")
+
+    if filters.tags:
+        placeholders = ", ".join("?" * len(filters.tags))
+        clauses.append(
+            f"id IN ("
+            f"SELECT photo_id FROM photo_tag pt "
+            f"JOIN tag t ON pt.tag_id = t.id "
+            f"WHERE t.name_lower IN ({placeholders}))"
+        )
+        params.extend(t.lower() for t in filters.tags)
+
+    if filters.camera:
+        clauses.append("camera = ?")
+        params.append(filters.camera)
+
+    if filters.favorite_only:
+        clauses.append("favorite = 1")
+
+    return " AND ".join(clauses), params
