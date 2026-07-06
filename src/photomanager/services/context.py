@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 
 from photomanager.ai import provider_factory
@@ -10,6 +11,7 @@ from photomanager.data.connection import get_read_connection, get_write_connecti
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.data.schema import ensure_schema
 from photomanager.data.tag_repository import TagRepository
+from photomanager.domain.enums import EmbedderState
 from photomanager.search.semantic import SemanticSearcher
 from photomanager.system.job_runner import JobRunner
 from photomanager.system.source_monitor import SourceMonitor
@@ -22,7 +24,31 @@ class AppContext:
     tagger: TaggerProvider
     embedder: EmbedderProvider
     monitor: SourceMonitor
+    embedder_state: EmbedderState = field(default=EmbedderState.LOADING, init=False)
+    embedder_error: str | None = field(default=None, init=False)
     _searcher: SemanticSearcher | None = field(default=None, init=False, repr=False)
+
+    def warm_up_embedder(self) -> None:
+        """Load the embedding model in a background thread at app start, so the
+        first semantic query never stalls on a silent model load/download."""
+
+        def _load() -> None:
+            try:
+                self.embedder.warm_up()
+                self.embedder_state = EmbedderState.READY
+            except Exception as exc:
+                self.embedder_error = str(exc)
+                self.embedder_state = EmbedderState.UNAVAILABLE
+
+        threading.Thread(target=_load, daemon=True, name="embedder-warmup").start()
+
+    def reload_embedder(self) -> None:
+        """Rebuild the embedder (e.g. after models_dir changes) and re-probe it."""
+        self.embedder = provider_factory.select_embedder(self.settings)
+        self.embedder_error = None
+        self.embedder_state = EmbedderState.LOADING
+        self.invalidate_searcher()
+        self.warm_up_embedder()
 
     def read_repo(self) -> PhotoRepository:
         conn = get_read_connection(self.settings.db_path)

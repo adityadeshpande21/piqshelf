@@ -48,6 +48,16 @@ def set_dark_mode(value: bool | None, settings: Settings) -> None:
     settings.save()
 
 
+def set_models_dir(path: Path, settings: Settings) -> None:
+    if not path.is_dir():
+        raise ValueError(f"Not a directory: {path}")
+    if not os.access(path, os.R_OK):
+        raise PermissionError(f"Cannot read directory: {path}")
+
+    settings.models_dir_override = path
+    settings.save()
+
+
 def source_connected(settings: Settings) -> bool:
     source = settings.source_path
     if source is None:

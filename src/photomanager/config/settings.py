@@ -10,6 +10,7 @@ class Settings:
     source_path: Path | None = None
     thumb_size: tuple[int, int] = field(default_factory=lambda: (256, 256))
     dark_mode: bool | None = None  # None follows the system's light/dark preference
+    models_dir_override: Path | None = None  # None -> default app_data_dir/models
 
     @property
     def app_data_dir(self) -> Path:
@@ -35,13 +36,21 @@ class Settings:
 
     @property
     def models_dir(self) -> Path:
-        return self.photoindex_dir / "models"
+        # AI models belong to the app (one copy per machine), NOT to the photo
+        # library -- switching photo folders must not re-download the model, and
+        # it must be loadable before any source is configured at all. Defaults to
+        # app_data_dir/models but can be pointed elsewhere (models_dir_override),
+        # e.g. an external drive or a folder the model was pre-downloaded into.
+        return self.models_dir_override or (self.app_data_dir / "models")
 
     def save(self) -> None:
         self.app_data_dir.mkdir(parents=True, exist_ok=True)
         data: dict[str, str | bool | None] = {
             "source_path": str(self.source_path) if self.source_path else None,
             "dark_mode": self.dark_mode,
+            "models_dir_override": str(self.models_dir_override)
+            if self.models_dir_override
+            else None,
         }
         self.config_file.write_text(json.dumps(data))
 
@@ -56,6 +65,8 @@ class Settings:
                     settings.source_path = Path(data["source_path"])
                 if "dark_mode" in data:
                     settings.dark_mode = data["dark_mode"]
+                if data.get("models_dir_override"):
+                    settings.models_dir_override = Path(data["models_dir_override"])
             except (json.JSONDecodeError, KeyError):
                 pass
         return settings

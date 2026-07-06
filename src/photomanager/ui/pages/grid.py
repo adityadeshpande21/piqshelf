@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from nicegui import ui
 
+from photomanager.domain.enums import EmbedderState
 from photomanager.search.filters import FilterSet, Page
 from photomanager.services import photos as photo_svc
 from photomanager.services.context import AppContext
@@ -21,6 +24,16 @@ def render_grid(ctx: AppContext) -> None:
 
     def fetch(filters: FilterSet, page: Page):  # type: ignore[no-untyped-def]
         if filters.semantic_query:
+            if ctx.embedder_state != EmbedderState.READY:
+                message = (
+                    "AI model is still loading — try again shortly"
+                    if ctx.embedder_state == EmbedderState.LOADING
+                    else "Semantic search isn't available on this machine"
+                )
+                ui.notify(message, color="warning")
+                return photo_svc.search_photos(
+                    replace(filters, semantic_query=None), page, repo
+                )
             return photo_svc.search_photos(
                 filters, page, repo, searcher=ctx.searcher(), embedder=ctx.embedder
             )

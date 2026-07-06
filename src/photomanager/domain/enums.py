@@ -26,3 +26,9 @@ class JobState(StrEnum):
     PAUSED = "paused"
     DONE = "done"
     ERROR = "error"
+
+
+class EmbedderState(StrEnum):
+    LOADING = "loading"
+    READY = "ready"
+    UNAVAILABLE = "unavailable"

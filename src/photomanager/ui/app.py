@@ -5,6 +5,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 from nicegui import ui
 
+from photomanager.domain.enums import EmbedderState
 from photomanager.services import lifecycle as svc
 from photomanager.services.context import create_context
 from photomanager.ui import theme
@@ -24,6 +25,7 @@ except PackageNotFoundError:
 
 def main() -> None:
     ctx = create_context()
+    ctx.warm_up_embedder()
 
     @ui.page("/")
     def index() -> None:
@@ -79,6 +81,33 @@ def main() -> None:
                     ):
                         ui.element("div").classes("pm-status-dot")
                         ui.label("Synced").classes("pm-caption")
+
+                    ai_status_row = ui.row().classes("pm-status-card items-center gap-2").style(
+                        "padding: 8px 10px; margin: 4px 4px 0"
+                    )
+                    with ai_status_row:
+                        ai_dot = ui.element("div").classes("pm-status-dot accent")
+                        ai_label = ui.label("AI loading…").classes("pm-caption")
+
+                        def _refresh_ai_status() -> None:
+                            state = ctx.embedder_state
+                            if state == EmbedderState.READY:
+                                ai_label.set_text("AI ready")
+                                ai_dot.classes(remove="accent")
+                                ai_dot.style("background: var(--pm-ok)")
+                            elif state == EmbedderState.UNAVAILABLE:
+                                ai_label.set_text("AI unavailable")
+                                ai_dot.classes(remove="accent")
+                                ai_dot.style("background: var(--pm-text-muted)")
+                                if ctx.embedder_error:
+                                    ai_status_row.tooltip(ctx.embedder_error)
+                            else:
+                                ai_label.set_text("AI loading…")
+
+                        _refresh_ai_status()
+                        # Timer lives inside the sidebar column, so it's cleaned up
+                        # whenever the chrome re-renders on page switch.
+                        ui.timer(1.0, _refresh_ai_status)
 
                 content = ui.column().classes("flex-1 min-w-0 gap-0").style(
                     "background: var(--pm-bg); height: 100vh; overflow-y: auto"

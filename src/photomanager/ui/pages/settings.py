@@ -4,12 +4,13 @@ from collections.abc import Callable
 
 from nicegui import ui
 
-from photomanager.domain.enums import JobKind, JobState
+from photomanager.domain.enums import EmbedderState, JobKind, JobState
 from photomanager.services import lifecycle as svc
 from photomanager.services import photos as photo_svc
 from photomanager.services.context import AppContext
 from photomanager.ui import theme
 from photomanager.ui.components.progress_banner import ProgressBanner
+from photomanager.ui.native_dialogs import pick_folder
 
 
 def render_settings(
@@ -101,9 +102,39 @@ def render_settings(
                     "Prepare on-device embeddings to enable description-based search."
                 ).classes("pm-caption")
 
+                with ui.row().classes("items-center gap-2 w-full"):
+                    model_dir_label = ui.label(str(ctx.settings.models_dir)).classes(
+                        "pm-caption font-mono break-all flex-1"
+                    )
+
+                    async def do_change_models_dir() -> None:
+                        folder = await pick_folder()
+                        if folder is None:
+                            return
+                        try:
+                            svc.set_models_dir(folder, ctx.settings)
+                        except (ValueError, PermissionError) as exc:
+                            ui.notify(str(exc), color="warning")
+                            return
+                        model_dir_label.set_text(str(ctx.settings.models_dir))
+                        ctx.reload_embedder()
+                        ui.notify(f"Looking for the model in {folder}…")
+
+                    theme.ghost_button("Change Folder", on_click=do_change_models_dir)
+
+                ui.label(
+                    "If downloaded manually, place the model's files "
+                    "(config.json, *.safetensors, etc.) in a "
+                    "'siglip-so400m-patch14-384' subfolder inside this folder."
+                ).classes("pm-caption")
+
                 embed_status_label = ui.label("").classes("pm-caption")
 
                 def _embed_status_text() -> str:
+                    if ctx.embedder_state == EmbedderState.LOADING:
+                        return "AI model loading… the button enables once it's ready."
+                    if ctx.embedder_state == EmbedderState.UNAVAILABLE:
+                        return ctx.embedder_error or "Semantic search isn't available on this machine."
                     embedded, total = photo_svc.embedding_status(repo)
                     if total == 0:
                         return "No indexed photos yet."
@@ -112,11 +143,6 @@ def render_settings(
                     if embedded < total:
                         return f"{embedded} of {total} photos embedded."
                     return f"Ready — all {total} photos embedded. Use the description box in Library."
-
-                def _refresh_embed_status() -> None:
-                    embed_status_label.set_text(_embed_status_text())
-
-                _refresh_embed_status()
 
                 def do_prepare_semantic() -> None:
                     if ctx.settings.source_path is None:
@@ -131,15 +157,25 @@ def render_settings(
                     )
                     ui.notify("Preparing semantic search…", color="positive")
 
-                ui.button(
+                prepare_btn = ui.button(
                     "Prepare Semantic Search", icon="psychology", on_click=do_prepare_semantic
                 )
 
-                # Watch the embed job; on completion, refresh the status line and
-                # tell the user what was produced.
+                def _refresh_embed_status() -> None:
+                    embed_status_label.set_text(_embed_status_text())
+                    if ctx.embedder_state == EmbedderState.READY:
+                        prepare_btn.enable()
+                    else:
+                        prepare_btn.disable()
+
+                _refresh_embed_status()
+
+                # Poll: keep status/button in step with the model warm-up, and
+                # notify with the result when an embed job finishes.
                 last_embed_state: list[JobState | None] = [None]
 
-                def _watch_embed_job() -> None:
+                def _tick() -> None:
+                    _refresh_embed_status()
                     progress = svc.job_status(ctx.runner)
                     if progress.kind != JobKind.EMBED:
                         return
@@ -147,7 +183,6 @@ def render_settings(
                         progress.state == JobState.DONE
                         and last_embed_state[0] in (JobState.RUNNING, JobState.QUEUED)
                     ):
-                        _refresh_embed_status()
                         embedded, total = photo_svc.embedding_status(repo)
                         errors = f" ({progress.error_count} failed)" if progress.error_count else ""
                         ui.notify(
@@ -156,4 +191,4 @@ def render_settings(
                         )
                     last_embed_state[0] = progress.state
 
-                ui.timer(2.0, _watch_embed_job)
+                ui.timer(2.0, _tick)

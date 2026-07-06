@@ -7,8 +7,11 @@ class NullTagger:
 
 
 class NullEmbedder:
+    def warm_up(self) -> None:
+        raise NotImplementedError("Semantic search is not available on this machine")
+
     def embed_image(self, image_path: Path) -> bytes:
-        raise NotImplementedError("Embeddings are a Phase 2 feature")
+        raise NotImplementedError("Semantic search is not available on this machine")
 
     def embed_text(self, query: str) -> bytes:
-        raise NotImplementedError("Embeddings are a Phase 2 feature")
+        raise NotImplementedError("Semantic search is not available on this machine")
