@@ -18,6 +18,7 @@ class JobKind(StrEnum):
     SCAN = "scan"
     SYNC = "sync"
     EMBED = "embed"
+    RENDER = "render"
 
 
 class JobState(StrEnum):
@@ -32,3 +33,8 @@ class EmbedderState(StrEnum):
     LOADING = "loading"
     READY = "ready"
     UNAVAILABLE = "unavailable"
+
+
+class FitMode(StrEnum):
+    FILL = "fill"
+    FIT = "fit"

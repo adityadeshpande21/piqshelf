@@ -9,6 +9,7 @@ from photomanager.config.settings import Settings
 from photomanager.data.album_repository import AlbumRepository
 from photomanager.data.connection import get_read_connection, get_write_connection
 from photomanager.data.photo_repository import PhotoRepository
+from photomanager.data.print_repository import PrintAlbumRepository
 from photomanager.data.schema import ensure_schema
 from photomanager.data.tag_repository import TagRepository
 from photomanager.domain.enums import EmbedderState
@@ -65,6 +66,10 @@ class AppContext:
     def album_repo(self, repo: PhotoRepository | None = None) -> AlbumRepository:
         conn = repo._conn if repo else get_write_connection(self.settings.db_path)
         return AlbumRepository(conn)
+
+    def print_repo(self, repo: PhotoRepository | None = None) -> PrintAlbumRepository:
+        conn = repo._conn if repo else get_write_connection(self.settings.db_path)
+        return PrintAlbumRepository(conn)
 
     def searcher(self) -> SemanticSearcher:
         """Lazily built on first semantic query and cached. Call invalidate_searcher()

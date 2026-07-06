@@ -38,7 +38,12 @@ class ProgressBanner:
             ratio = progress.done / progress.total
             self._progress_bar.set_value(ratio)
             eta = f" (~{int(progress.eta_seconds)}s remaining)" if progress.eta_seconds else ""
-            verb = "Preparing semantic search" if progress.kind == JobKind.EMBED else "Indexing"
+            if progress.kind == JobKind.EMBED:
+                verb = "Preparing semantic search"
+            elif progress.kind == JobKind.RENDER:
+                verb = "Rendering"
+            else:
+                verb = "Indexing"
             self._label.set_text(f"{verb}: {progress.done} / {progress.total}{eta}")
         else:
             self._progress_bar.set_value(0)

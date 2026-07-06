@@ -12,6 +12,8 @@ from photomanager.ui import theme
 from photomanager.ui.pages.albums import render_albums
 from photomanager.ui.pages.grid import render_grid
 from photomanager.ui.pages.onboarding import render_onboarding
+from photomanager.ui.pages.print_albums import render_print_albums
+from photomanager.ui.pages.print_canvas import render_print_canvas
 from photomanager.ui.pages.reconnect import render_reconnect
 from photomanager.ui.pages.settings import render_settings
 
@@ -72,6 +74,9 @@ def main() -> None:
 
                     nav_item("photo_library", "Library", active == "library", show_grid)
                     nav_item("photo_album", "Albums", active == "albums", show_albums)
+                    nav_item(
+                        "local_printshop", "Print albums", active == "print", show_print_albums
+                    )
                     nav_item("settings", "Settings", active == "settings", show_settings)
 
                     ui.space()
@@ -124,7 +129,21 @@ def main() -> None:
             root.clear()
             content = render_chrome("albums")
             with content:
-                render_albums(ctx, on_back=show_grid)
+                render_albums(
+                    ctx, on_back=show_grid, on_open_print_canvas=show_print_canvas
+                )
+
+        def show_print_albums() -> None:
+            root.clear()
+            content = render_chrome("print")
+            with content:
+                render_print_albums(ctx, on_back=show_grid, on_open=show_print_canvas)
+
+        def show_print_canvas(print_album_id: int) -> None:
+            root.clear()
+            content = render_chrome("print")
+            with content:
+                render_print_canvas(print_album_id, ctx, on_back=show_print_albums)
 
         def show_settings() -> None:
             root.clear()

@@ -10,6 +10,7 @@ dependencies = [
     "pywebview>=6.2.1",
     "reverse-geocoder>=1.5.1",
     "numpy>=1.26",
+    "reportlab>=4.2.0",
     "pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'",
     "mlx>=0.20; sys_platform == 'darwin'",
     "mlx-embeddings>=0.1.0; sys_platform == 'darwin'",
@@ -63,8 +64,9 @@ forbidden_modules = [
     "photomanager.data",
     "photomanager.indexing",
     "photomanager.ai",
+    "photomanager.printing",
 ]
-# These transitive paths are intentional: services/indexing mediates access to data/ai
+# These transitive paths are intentional: services/indexing mediates access to data/ai/printing
 ignore_imports = [
     "photomanager.services.context -> photomanager.data.*",
     "photomanager.services.context -> photomanager.ai.*",
@@ -73,6 +75,8 @@ ignore_imports = [
     "photomanager.services.lifecycle -> photomanager.ai.*",
     "photomanager.services.photos -> photomanager.data.*",
     "photomanager.services.photos -> photomanager.ai.*",
+    "photomanager.services.print_service -> photomanager.data.*",
+    "photomanager.services.print_service -> photomanager.printing.*",
     "photomanager.indexing.pipeline -> photomanager.data.*",
     "photomanager.indexing.pipeline -> photomanager.ai.*",
     "photomanager.data.photo_repository -> photomanager.search.*",
@@ -96,4 +100,5 @@ forbidden_modules = [
     "photomanager.search",
     "photomanager.ui",
     "photomanager.config",
+    "photomanager.printing",
 ]

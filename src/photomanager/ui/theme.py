@@ -289,6 +289,124 @@ _COMPONENTS = """
         background: var(--pm-overlay);
         backdrop-filter: blur(6px);
     }
+
+    /* print albums */
+    .pm-tray-tile {
+        aspect-ratio: 1;
+        border-radius: 7px;
+        cursor: pointer;
+        position: relative;
+        overflow: hidden;
+    }
+    .pm-tray-tile:hover {
+        transform: scale(1.05);
+    }
+    .pm-tray-badge {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 3px;
+        border-radius: 999px;
+        background: var(--pm-accent);
+        color: var(--pm-on-accent);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 10px;
+        font-weight: 700;
+    }
+
+    .pm-slot {
+        position: relative;
+        overflow: hidden;
+        border-radius: 4px;
+    }
+    .pm-slot.armed {
+        box-shadow: inset 0 0 0 2px var(--pm-accent);
+    }
+    .pm-slot-empty {
+        border: 1.5px dashed var(--pm-border);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+    }
+    .pm-slot-empty:hover {
+        background: var(--pm-accent-soft);
+    }
+    .pm-slot-actions {
+        position: absolute;
+        inset: auto 6px 6px 6px;
+        display: flex;
+        justify-content: center;
+        gap: 4px;
+        background: rgba(32, 44, 57, .65);
+        backdrop-filter: blur(8px);
+        border-radius: 999px;
+        padding: 4px 6px;
+        opacity: 0;
+        pointer-events: none;
+    }
+    .pm-slot:hover .pm-slot-actions {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    .pm-rail-page {
+        border: 1px solid var(--pm-border);
+        border-radius: 4px;
+        cursor: pointer;
+        background: var(--pm-paper);
+        position: relative;
+    }
+    .pm-rail-page.active {
+        box-shadow: inset 0 0 0 2px var(--pm-accent);
+    }
+    .pm-rail-add {
+        border: 1.5px dashed var(--pm-border);
+        border-radius: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        color: var(--pm-text-muted);
+    }
+    .pm-rail-add:hover {
+        border-color: var(--pm-accent);
+        color: var(--pm-accent-text);
+    }
+
+    .pm-mini-page, .pm-layout-diagram {
+        background: var(--pm-paper);
+        border: 1px solid var(--pm-border);
+        border-radius: 4px;
+        position: relative;
+    }
+    .pm-layout-diagram {
+        cursor: pointer;
+    }
+    .pm-layout-diagram.selected {
+        box-shadow: inset 0 0 0 2px var(--pm-accent);
+    }
+    .pm-diagram-slot {
+        background: var(--pm-track);
+        border-radius: 2px;
+        position: absolute;
+    }
+
+    .pm-warn-row {
+        background: var(--pm-dpi-warn-bg);
+        color: var(--pm-dpi-warn-text);
+        border-radius: 8px;
+        padding: 8px 12px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        font-weight: 700;
+    }
 }
 """
 

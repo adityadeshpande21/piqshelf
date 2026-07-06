@@ -9,7 +9,11 @@ from photomanager.services.context import AppContext
 from photomanager.ui import theme
 
 
-def render_albums(ctx: AppContext, on_back: Callable[[], None]) -> None:
+def render_albums(
+    ctx: AppContext,
+    on_back: Callable[[], None],
+    on_open_print_canvas: Callable[[int], None],
+) -> None:
     repo = ctx.read_repo()
     album_repo = ctx.album_repo()
 
@@ -30,12 +34,21 @@ def render_albums(ctx: AppContext, on_back: Callable[[], None]) -> None:
 
         def _refresh() -> None:
             albums_container.clear()
-            _render_album_list(albums_container, album_repo, repo, ctx, on_back)
+            _render_album_list(
+                albums_container, album_repo, repo, ctx, on_back, on_open_print_canvas
+            )
 
         _refresh()
 
 
-def _render_album_list(container: ui.column, album_repo, repo, ctx: AppContext, on_back) -> None:
+def _render_album_list(
+    container: ui.column,
+    album_repo,
+    repo,
+    ctx: AppContext,
+    on_back,
+    on_open_print_canvas: Callable[[int], None],
+) -> None:
     albums = album_repo.list_all()
     with container:
         if not albums:
@@ -55,7 +68,10 @@ def _render_album_list(container: ui.column, album_repo, repo, ctx: AppContext, 
                 with ui.card().tight().classes("pm-card cursor-pointer").style(
                     "border-radius: 14px"
                 ).on(
-                    "click", lambda _, a=a: _open_album(a.id, a.name, album_repo, repo, ctx, on_back)
+                    "click",
+                    lambda _, a=a: _open_album(
+                        a.id, a.name, album_repo, repo, ctx, on_back, on_open_print_canvas
+                    ),
                 ):
                     photos = album_repo.photos_in(a.id, Page(limit=1))
                     if photos and photos[0].thumb_path:
@@ -71,7 +87,15 @@ def _render_album_list(container: ui.column, album_repo, repo, ctx: AppContext, 
                         )
 
 
-def _open_album(album_id: int, album_name: str, album_repo, repo, ctx: AppContext, on_back) -> None:
+def _open_album(
+    album_id: int,
+    album_name: str,
+    album_repo,
+    repo,
+    ctx: AppContext,
+    on_back,
+    on_open_print_canvas: Callable[[int], None],
+) -> None:
     from photomanager.ui.components.photo_grid import PhotoGrid
 
     with ui.dialog().props("maximized") as dlg:
@@ -84,6 +108,26 @@ def _open_album(album_id: int, album_name: str, album_repo, repo, ctx: AppContex
             ):
                 theme.icon_button("arrow_back", on_click=dlg.close)
                 ui.label(album_name).classes("pm-title")
+                ui.space()
+
+                def _create_print_album_from_here() -> None:
+                    from photomanager.ui.pages.print_albums import (
+                        open_new_print_album_dialog,
+                    )
+
+                    def _on_open(print_album_id: int) -> None:
+                        dlg.close()
+                        on_open_print_canvas(print_album_id)
+
+                    open_new_print_album_dialog(
+                        ctx.print_repo(), album_repo, album_id, lambda: None, _on_open
+                    )
+
+                theme.ghost_button(
+                    "Create print album",
+                    icon="local_printshop",
+                    on_click=_create_print_album_from_here,
+                )
 
             def fetch(filters: FilterSet, page: Page):  # type: ignore[no-untyped-def]
                 photos = album_repo.photos_in(album_id, page)
