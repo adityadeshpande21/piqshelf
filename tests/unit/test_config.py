@@ -5,9 +5,9 @@ from photomanager.config.settings import Settings
 
 def test_settings_paths(tmp_path: Path) -> None:
     s = Settings(source_path=tmp_path)
-    assert s.photoindex_dir == tmp_path / ".photoindex"
-    assert s.db_path == tmp_path / ".photoindex" / "index.db"
-    assert s.thumbs_dir == tmp_path / ".photoindex" / "thumbs"
+    assert s.photoindex_dir == tmp_path / ".piqshelf"
+    assert s.db_path == tmp_path / ".piqshelf" / "index.db"
+    assert s.thumbs_dir == tmp_path / ".piqshelf" / "thumbs"
 
 
 def test_settings_no_source() -> None:

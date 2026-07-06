@@ -68,6 +68,13 @@ def source_connected(settings: Settings) -> bool:
         return False
 
 
+def index_exists(settings: Settings) -> bool:
+    """False if the source folder is connected but its .piqshelf index is
+    missing (e.g. deleted by hand) -- distinct from source_connected, which
+    only checks the photos folder itself."""
+    return settings.source_path is not None and settings.db_path.exists()
+
+
 def start_indexing(
     settings: Settings,
     repo: PhotoRepository,

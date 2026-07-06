@@ -24,7 +24,7 @@ class Settings:
     def photoindex_dir(self) -> Path:
         if self.source_path is None:
             raise ValueError("source_path is not set")
-        return self.source_path / ".photoindex"
+        return self.source_path / ".piqshelf"
 
     @property
     def db_path(self) -> Path:

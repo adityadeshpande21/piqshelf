@@ -6,7 +6,7 @@ from pathlib import Path
 
 from photomanager.config.constants import SUPPORTED_EXTENSIONS
 
-_SKIP_DIRS = {".photoindex", ".Trash", ".DS_Store"}
+_SKIP_DIRS = {".piqshelf", ".Trash", ".DS_Store"}
 
 
 def scan_tree(root: Path) -> Iterator[Path]:

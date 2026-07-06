@@ -147,16 +147,33 @@ def main() -> None:
             with root:
                 render_reconnect(ctx, on_change_folder=show_onboarding)
 
+        def rebuild_index_and_show_grid() -> None:
+            """Source folder is connected but its .piqshelf index is missing
+            (e.g. deleted by hand) -- recreate it and kick off a fresh scan
+            instead of failing to open a database file that no longer exists."""
+            svc.choose_source(ctx.settings.source_path, ctx.settings)  # type: ignore[arg-type]
+            repo = ctx.write_repo()
+            svc.start_indexing(ctx.settings, repo, ctx.tagger, ctx.runner)
+            show_grid()
+
         if ctx.settings.source_path is None:
             show_onboarding()
-        elif svc.source_connected(ctx.settings):
-            show_grid()
-        else:
+        elif not svc.source_connected(ctx.settings):
             show_reconnect()
+        elif not svc.index_exists(ctx.settings):
+            rebuild_index_and_show_grid()
+        else:
+            show_grid()
+
+        def on_reconnected() -> None:
+            if svc.index_exists(ctx.settings):
+                show_grid()
+            else:
+                rebuild_index_and_show_grid()
 
         ctx.monitor.watch(
             on_lost=lambda: ui.run_sync(show_reconnect),
-            on_back=lambda: ui.run_sync(show_grid),
+            on_back=lambda: ui.run_sync(on_reconnected),
         )
 
     ui.run(
