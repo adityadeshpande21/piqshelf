@@ -94,6 +94,25 @@ def test_pipeline_idempotent(photo_library: Path, settings: Settings, repo: Phot
     conn.close()
 
 
+def test_pipeline_regenerates_missing_thumbnail(
+    photo_library: Path, settings: Settings, repo: PhotoRepository
+) -> None:
+    conn = get_write_connection(settings.db_path)
+    tagger = NullTagger()
+
+    path = next(scan_tree(photo_library))
+    photo = process_file(path, repo, tagger, settings, conn)
+    assert photo.thumb_path is not None
+
+    # Simulate clearing the thumbs dir (e.g. to rebuild at a new THUMB_SIZE)
+    Path(photo.thumb_path).unlink()
+
+    again = process_file(path, repo, tagger, settings, conn)
+    assert again.thumb_path is not None
+    assert Path(again.thumb_path).exists()
+    conn.close()
+
+
 def test_pipeline_persists_auto_tags_when_tag_repo_provided(
     photo_library: Path, settings: Settings, repo: PhotoRepository
 ) -> None:

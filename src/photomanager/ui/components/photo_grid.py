@@ -37,10 +37,12 @@ class PhotoGrid:
 
         with ui.column().classes("w-full gap-0"):
             self._count_label = ui.label("").classes("pm-caption px-4 py-2")
-            self._grid_container = ui.element("div").classes(
-                "grid px-4"
-                " [grid-template-columns:repeat(auto-fill,minmax(160px,1fr))]"
-            ).style("gap: 7px")
+            # w-full is load-bearing: as a flex item in a NiceGUI column the div
+            # otherwise shrinks to content width, and auto-fill over an indefinite
+            # width collapses to a single 160px track.
+            self._grid_container = ui.element("div").classes("grid w-full px-4").style(
+                "gap: 7px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr))"
+            )
             self._load_more_btn = (
                 ui.button("Load more", on_click=self._load_next_page)
                 .classes(remove="pm-btn", add="pm-btn-ghost mx-auto my-4")

@@ -19,11 +19,9 @@ class JobRunner:
             kind=JobKind.SCAN, state=JobState.DONE
         )
 
-    def _set_progress(self, progress: JobProgress) -> None:
-        with self._lock:
-            self._progress = copy.copy(progress)
-
     def status(self) -> JobProgress:
+        # Defensive copy taken at read time -- self._progress is the SAME object
+        # the running job mutates in place, so this snapshot reflects live state.
         with self._lock:
             return copy.copy(self._progress)
 
@@ -39,13 +37,13 @@ class JobRunner:
             return
 
         progress = JobProgress(kind=kind, state=JobState.QUEUED)
-        self._set_progress(progress)
+        with self._lock:
+            self._progress = progress
         self._stop_event.clear()
         self._pause_event.set()
 
         def _worker() -> None:
             progress.state = JobState.RUNNING
-            self._set_progress(progress)
             try:
                 job(progress, self._pause_event)
                 progress.state = JobState.DONE
@@ -53,24 +51,20 @@ class JobRunner:
                 progress.state = JobState.ERROR
                 progress.error_count += 1
                 progress.current_file = str(exc)
-            finally:
-                self._set_progress(progress)
 
         self._thread = threading.Thread(target=_worker, daemon=True, name=f"job-{kind.value}")
         self._thread.start()
 
     def pause(self) -> None:
         self._pause_event.clear()
-        current = self.status()
-        current.state = JobState.PAUSED
-        self._set_progress(current)
+        with self._lock:
+            self._progress.state = JobState.PAUSED
 
     def resume(self) -> None:
         self._pause_event.set()
-        current = self.status()
-        if current.state == JobState.PAUSED:
-            current.state = JobState.RUNNING
-            self._set_progress(current)
+        with self._lock:
+            if self._progress.state == JobState.PAUSED:
+                self._progress.state = JobState.RUNNING
 
     def cancel(self) -> None:
         self._stop_event.set()

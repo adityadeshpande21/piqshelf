@@ -102,3 +102,8 @@ def remove_from_album(
 
 def duplicate_report(repo: PhotoRepository) -> list[list[Photo]]:
     return repo.duplicates()
+
+
+def embedding_status(repo: PhotoRepository) -> tuple[int, int]:
+    """(embedded, total) over indexed photos -- drives the semantic-search readiness UI."""
+    return repo.embedding_counts()

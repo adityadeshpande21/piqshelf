@@ -2,12 +2,13 @@ from pathlib import Path
 
 from PIL import Image
 
+from photomanager.config.constants import THUMB_SIZE
 from photomanager.indexing.thumbnails import generate_thumbnail
 
 
 def test_generate_thumbnail(tmp_path: Path) -> None:
     src = tmp_path / "photo.jpg"
-    Image.new("RGB", (800, 600), color=(200, 100, 50)).save(src, format="JPEG")
+    Image.new("RGB", (2000, 1500), color=(200, 100, 50)).save(src, format="JPEG")
 
     thumbs_dir = tmp_path / "thumbs"
     content_hash = "abcdef1234567890" * 4
@@ -16,8 +17,8 @@ def test_generate_thumbnail(tmp_path: Path) -> None:
 
     assert Path(thumb_path).exists()
     with Image.open(thumb_path) as thumb:
-        assert thumb.width <= 256
-        assert thumb.height <= 256
+        assert thumb.width <= THUMB_SIZE[0]
+        assert thumb.height <= THUMB_SIZE[1]
         assert thumb.format == "JPEG"
 
 

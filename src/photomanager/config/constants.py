@@ -4,7 +4,8 @@ SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({
     ".jpg", ".jpeg", ".png", ".heic", ".heif", ".tif", ".tiff", ".webp",
 })
 
-THUMB_SIZE: tuple[int, int] = (256, 256)
+# 512px so tiles stay crisp on Retina (2x) displays at ~200 CSS-px cell widths
+THUMB_SIZE: tuple[int, int] = (512, 512)
 SCAN_CURSOR_KEY = "scan_cursor"
 SCHEMA_VERSION_KEY = "schema_version"
 EMBED_CURSOR_KEY = "embed_cursor"

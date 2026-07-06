@@ -1,10 +1,20 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from nicegui import ui
 
 from photomanager.services import photos as photo_svc
 from photomanager.services.context import AppContext
 from photomanager.ui import theme
+
+
+def _image_source(photo) -> str:  # type: ignore[no-untyped-def]
+    """Full-resolution original for the lightbox (WKWebView renders HEIC/TIFF
+    natively on macOS); falls back to the thumbnail if the original is gone."""
+    if photo.path and Path(photo.path).exists():
+        return str(photo.path)
+    return photo.thumb_path or ""
 
 
 def render_detail(
@@ -30,7 +40,7 @@ def render_detail(
         with ui.row().classes("w-full h-full gap-0").style("background: var(--pm-bg)"):
             # ── Left: image + nav ──────────────────────────────────────────
             with ui.column().classes("flex-1 items-center justify-center relative"):
-                img_el = ui.image(photo.thumb_path or "").classes(
+                img_el = ui.image(_image_source(photo)).classes(
                     "max-h-screen max-w-full object-contain"
                 )
 
@@ -65,7 +75,7 @@ def render_detail(
         new_photo = photo_svc.photo_detail(new_id, repo)
         if new_photo is None:
             return
-        img_el.source = new_photo.thumb_path or ""
+        img_el.source = _image_source(new_photo)
         meta_col.clear()
         fav_pill_container.clear()
         _build_meta(meta_col, new_photo, repo, tag_repo, album_repo, ctx, fav_pill_container)

@@ -51,12 +51,16 @@ def run_sync(
             if path_str in index_snapshot:
                 idx_mtime, idx_size = index_snapshot[path_str]
                 if mtime == idx_mtime and filesize == idx_size:
-                    # Unchanged — track its hash so move detection works
                     existing = repo.by_path(file_path)
                     if existing:
                         accounted_hashes.add(existing.content_hash)
-                    progress.done = i + 1
-                    continue
+                        thumb_ok = existing.thumb_path and Path(existing.thumb_path).exists()
+                        if thumb_ok:
+                            # Unchanged — hash tracked so move detection works
+                            progress.done = i + 1
+                            continue
+                        # Thumb missing (e.g. thumbs dir cleared): fall through to
+                        # process_file, whose fast path regenerates it.
 
             # New or changed: run through pipeline (handles move detection internally)
             photo = process_file(file_path, repo, tagger, settings, repo._conn, tag_repo)

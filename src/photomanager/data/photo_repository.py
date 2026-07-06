@@ -145,6 +145,12 @@ class PhotoRepository:
         )
         self._conn.commit()
 
+    def set_thumb_path(self, photo_id: int, thumb_path: str) -> None:
+        self._conn.execute(
+            "UPDATE photo SET thumb_path = ? WHERE id = ?", (thumb_path, photo_id)
+        )
+        self._conn.commit()
+
     def set_favorite(self, photo_id: int, value: bool) -> None:
         self._conn.execute(
             "UPDATE photo SET favorite = ? WHERE id = ?", (1 if value else 0, photo_id)
@@ -190,6 +196,13 @@ class PhotoRepository:
                 order.append(key)
             groups[key].append(photo)
         return [(k, groups[k]) for k in order]
+
+    def embedding_counts(self) -> tuple[int, int]:
+        """Returns (embedded, total) over indexed photos. COUNT(embedding) counts non-NULL."""
+        row = self._conn.execute(
+            "SELECT COUNT(embedding), COUNT(*) FROM photo WHERE status = 'indexed'"
+        ).fetchone()
+        return int(row[0]), int(row[1])
 
     def get_app_state(self, key: str) -> str | None:
         row = self._conn.execute(

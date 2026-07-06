@@ -4,9 +4,12 @@ from collections.abc import Callable
 
 from nicegui import ui
 
+from photomanager.domain.enums import JobKind, JobState
 from photomanager.services import lifecycle as svc
+from photomanager.services import photos as photo_svc
 from photomanager.services.context import AppContext
 from photomanager.ui import theme
+from photomanager.ui.components.progress_banner import ProgressBanner
 
 
 def render_settings(
@@ -25,6 +28,9 @@ def render_settings(
         ):
             theme.icon_button("arrow_back", on_click=on_back)
             ui.label("Settings").classes("pm-title")
+
+        # Jobs started from this page (sync, embed) report progress right here.
+        ProgressBanner(ctx.runner)
 
         with ui.column().classes("max-w-lg px-8 py-6 gap-6"):
             # Source folder
@@ -95,6 +101,23 @@ def render_settings(
                     "Prepare on-device embeddings to enable description-based search."
                 ).classes("pm-caption")
 
+                embed_status_label = ui.label("").classes("pm-caption")
+
+                def _embed_status_text() -> str:
+                    embedded, total = photo_svc.embedding_status(repo)
+                    if total == 0:
+                        return "No indexed photos yet."
+                    if embedded == 0:
+                        return f"Not prepared — 0 of {total} photos embedded."
+                    if embedded < total:
+                        return f"{embedded} of {total} photos embedded."
+                    return f"Ready — all {total} photos embedded. Use the description box in Library."
+
+                def _refresh_embed_status() -> None:
+                    embed_status_label.set_text(_embed_status_text())
+
+                _refresh_embed_status()
+
                 def do_prepare_semantic() -> None:
                     if ctx.settings.source_path is None:
                         ui.notify("No photos folder configured", color="warning")
@@ -111,3 +134,26 @@ def render_settings(
                 ui.button(
                     "Prepare Semantic Search", icon="psychology", on_click=do_prepare_semantic
                 )
+
+                # Watch the embed job; on completion, refresh the status line and
+                # tell the user what was produced.
+                last_embed_state: list[JobState | None] = [None]
+
+                def _watch_embed_job() -> None:
+                    progress = svc.job_status(ctx.runner)
+                    if progress.kind != JobKind.EMBED:
+                        return
+                    if (
+                        progress.state == JobState.DONE
+                        and last_embed_state[0] in (JobState.RUNNING, JobState.QUEUED)
+                    ):
+                        _refresh_embed_status()
+                        embedded, total = photo_svc.embedding_status(repo)
+                        errors = f" ({progress.error_count} failed)" if progress.error_count else ""
+                        ui.notify(
+                            f"Semantic search ready — {embedded} of {total} photos embedded{errors}",
+                            color="positive",
+                        )
+                    last_embed_state[0] = progress.state
+
+                ui.timer(2.0, _watch_embed_job)

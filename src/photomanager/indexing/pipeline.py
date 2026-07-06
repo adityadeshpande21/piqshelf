@@ -36,6 +36,18 @@ def process_file(
         and existing_by_path.status == PhotoStatus.INDEXED
         and not fast_path_changed(path, existing_by_path)
     ):
+        # Regenerate the thumbnail if it vanished (e.g. thumbs dir cleared to
+        # rebuild at a new THUMB_SIZE) -- generation is otherwise skipped forever
+        # because the row already exists.
+        if not existing_by_path.thumb_path or not Path(existing_by_path.thumb_path).exists():
+            try:
+                new_thumb = generate_thumbnail(
+                    path, settings.thumbs_dir, existing_by_path.content_hash
+                )
+                repo.set_thumb_path(existing_by_path.id, new_thumb)
+                existing_by_path.thumb_path = new_thumb
+            except Exception:
+                pass
         return existing_by_path
 
     content_hash = compute_hash(path)

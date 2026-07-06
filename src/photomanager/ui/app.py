@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from importlib.metadata import PackageNotFoundError, version
 
 from nicegui import ui
 
@@ -14,6 +15,11 @@ from photomanager.ui.pages.reconnect import render_reconnect
 from photomanager.ui.pages.settings import render_settings
 
 _SIDEBAR_WIDTH = 212
+
+try:
+    APP_VERSION = version("piqshelf")
+except PackageNotFoundError:
+    APP_VERSION = "dev"
 
 
 def main() -> None:
@@ -57,7 +63,10 @@ def main() -> None:
                             "background: linear-gradient(180deg, var(--pm-accent-hi), var(--pm-accent)); "
                             "box-shadow: var(--shadow-accent)"
                         )
-                        ui.label("Photos").classes("pm-heading")
+                        ui.label("PiqShelf").classes("pm-heading")
+                        ui.label(f"v{APP_VERSION}").classes("pm-micro").style(
+                            "color: var(--pm-text-muted)"
+                        )
 
                     nav_item("photo_library", "Library", active == "library", show_grid)
                     nav_item("photo_album", "Albums", active == "albums", show_albums)
@@ -124,7 +133,7 @@ def main() -> None:
     ui.run(
         native=True,
         window_size=(1280, 800),
-        title="PiqShelf",
+        title=f"PiqShelf v{APP_VERSION}",
         reload=False,
     )
 
