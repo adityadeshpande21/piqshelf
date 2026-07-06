@@ -5,14 +5,16 @@ from nicegui import ui
 from photomanager.search.filters import FilterSet, Page
 from photomanager.services import photos as photo_svc
 from photomanager.services.context import AppContext
+from photomanager.ui import theme
 from photomanager.ui.components.photo_grid import PhotoGrid
 from photomanager.ui.components.progress_banner import ProgressBanner
 
 
-def render_grid(ctx: AppContext, on_albums: object, on_settings: object) -> None:
+def render_grid(ctx: AppContext) -> None:
     repo = ctx.read_repo()
     write_repo = ctx.write_repo()
     tag_repo = ctx.tag_repo(write_repo)
+    album_repo = ctx.album_repo(write_repo)
 
     grid_ref: list[PhotoGrid] = []
     current_filters: list[FilterSet] = [FilterSet()]
@@ -32,22 +34,105 @@ def render_grid(ctx: AppContext, on_albums: object, on_settings: object) -> None
         photo_ids = [p.id for p in photos]
         render_detail(photo_id, ctx, photo_ids, on_close=None)
 
-    with ui.column().classes("w-full min-h-screen bg-white"):
-        # Header
-        with ui.row().classes("w-full items-center px-6 py-3 border-b gap-4"):
-            ui.label("PiqShelf").classes("text-xl font-bold text-indigo-600")
-            ui.space()
-            ui.button(icon="photo_album", on_click=on_albums).props("flat round").tooltip("Albums")
-            ui.button(icon="settings", on_click=on_settings).props("flat round").tooltip("Settings")
-
-        # Progress banner (auto-hides when idle)
-        ProgressBanner(ctx.runner)
-
-        # Filter panel
-        with ui.row().classes("w-full px-6 py-2 border-b gap-2 items-center"):
+    def render_filter_panel() -> None:
+        toolbar_row.clear()
+        with toolbar_row:
             from photomanager.ui.components.filter_panel import FilterPanel
             FilterPanel(repo, tag_repo, on_filter_change)
 
-        # Photo grid
-        grid = PhotoGrid(fetch, on_photo_click)
+    def render_bulk_bar(selected: set[int]) -> None:
+        if not selected:
+            render_filter_panel()
+            return
+        toolbar_row.clear()
+        with toolbar_row, ui.row().classes(
+            "pm-bulk-bar w-full items-center gap-2 px-3 py-1"
+        ):
+            ui.label(f"{len(selected)} selected").classes("pm-body-strong")
+            theme.ghost_button("Tag", on_click=lambda: _open_bulk_tag(selected))
+            theme.ghost_button("Favorite", on_click=lambda: _bulk_favorite(selected))
+            theme.ghost_button(
+                "Add to album", on_click=lambda: _open_add_to_album(selected)
+            )
+            ui.space()
+            theme.ghost_button(
+                "Clear", icon="close", on_click=lambda: grid_ref[0].clear_selection()
+            )
+
+    def _bulk_favorite(selected: set[int]) -> None:
+        photo_svc.set_favorite_many(list(selected), True, write_repo)
+        ui.notify(f"Favorited {len(selected)} photo{'s' if len(selected) != 1 else ''}")
+        grid_ref[0].refresh(current_filters[0])
+
+    def _open_bulk_tag(selected: set[int]) -> None:
+        from photomanager.ui.components.tag_editor import BulkTagEditor
+
+        with ui.dialog() as dlg:
+            dlg.open()
+            with ui.column().classes("pm-panel w-96 gap-4"):
+                ui.label("Tag photos").classes("pm-heading")
+                editor = BulkTagEditor(list(selected), tag_repo, write_repo)
+
+                def _apply() -> None:
+                    editor.apply()
+                    dlg.close()
+                    grid_ref[0].refresh(current_filters[0])
+
+                with ui.row().classes("justify-end gap-2 w-full"):
+                    theme.ghost_button("Cancel", on_click=dlg.close)
+                    ui.button("Apply", on_click=_apply)
+
+    def _open_add_to_album(selected: set[int]) -> None:
+        albums = album_repo.list_all()
+
+        with ui.dialog() as dlg:
+            dlg.open()
+            with ui.column().classes("pm-panel w-80 gap-4"):
+                ui.label("Add to album").classes("pm-heading")
+                if not albums:
+                    ui.label("No albums yet.").classes("pm-body")
+                else:
+                    def _add(album_id: int) -> None:
+                        photo_svc.add_to_album(album_id, list(selected), album_repo)
+                        ui.notify(
+                            f"Added {len(selected)} photo{'s' if len(selected) != 1 else ''}"
+                        )
+                        dlg.close()
+                        grid_ref[0].refresh(current_filters[0])
+
+                    ui.select(
+                        {a.id: a.name for a, _ in albums},
+                        label="Album",
+                        on_change=lambda e: _add(e.value),
+                    ).classes("w-full")
+                with ui.row().classes("justify-end w-full"):
+                    theme.ghost_button("Cancel", on_click=dlg.close)
+
+    def _on_key(e) -> None:  # type: ignore[no-untyped-def]
+        if e.key.escape and e.action.keydown and grid_ref:
+            grid_ref[0].clear_selection()
+
+    with ui.column().classes("w-full min-h-screen gap-0").style(
+        "background: var(--pm-bg)"
+    ):
+        with ui.row().classes("w-full items-center px-6 py-3 gap-4").style(
+            "border-bottom: 1px solid var(--pm-border)"
+        ):
+            ui.label("Library").classes("pm-title")
+            ui.space()
+            theme.ghost_button(
+                "Select",
+                on_click=lambda: grid_ref[0].enter_select_mode() if grid_ref else None,
+            )
+
+        ProgressBanner(ctx.runner)
+
+        toolbar_row = ui.row().classes("w-full px-6 py-2 items-center").style(
+            "border-bottom: 1px solid var(--pm-border)"
+        )
+        render_filter_panel()
+
+        grid = PhotoGrid(fetch, on_photo_click, on_selection_change=render_bulk_bar)
         grid_ref.append(grid)
+
+    ui.keyboard(on_key=_on_key)

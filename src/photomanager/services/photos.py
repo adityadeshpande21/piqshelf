@@ -26,6 +26,11 @@ def toggle_favorite(photo_id: int, repo: PhotoRepository) -> None:
         repo.set_favorite(photo_id, not photo.favorite)
 
 
+def set_favorite_many(photo_ids: list[int], favorite: bool, repo: PhotoRepository) -> None:
+    for photo_id in photo_ids:
+        repo.set_favorite(photo_id, favorite)
+
+
 def apply_tags(
     photo_ids: list[int],
     add: list[str],

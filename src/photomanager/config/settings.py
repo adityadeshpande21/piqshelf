@@ -9,6 +9,7 @@ from pathlib import Path
 class Settings:
     source_path: Path | None = None
     thumb_size: tuple[int, int] = field(default_factory=lambda: (256, 256))
+    dark_mode: bool | None = None  # None follows the system's light/dark preference
 
     @property
     def app_data_dir(self) -> Path:
@@ -38,8 +39,9 @@ class Settings:
 
     def save(self) -> None:
         self.app_data_dir.mkdir(parents=True, exist_ok=True)
-        data: dict[str, str | None] = {
-            "source_path": str(self.source_path) if self.source_path else None
+        data: dict[str, str | bool | None] = {
+            "source_path": str(self.source_path) if self.source_path else None,
+            "dark_mode": self.dark_mode,
         }
         self.config_file.write_text(json.dumps(data))
 
@@ -52,6 +54,8 @@ class Settings:
                 data = json.loads(config_file.read_text())
                 if data.get("source_path"):
                     settings.source_path = Path(data["source_path"])
+                if "dark_mode" in data:
+                    settings.dark_mode = data["dark_mode"]
             except (json.JSONDecodeError, KeyError):
                 pass
         return settings

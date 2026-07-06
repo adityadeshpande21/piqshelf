@@ -46,14 +46,16 @@ async def _pick_folder() -> Path | None:
 
 
 def render_onboarding(ctx: AppContext, on_done: Callable[[], None]) -> None:
-    with ui.column().classes("w-full h-screen items-center justify-center gap-8"):
-        ui.icon("photo_library", size="xl").classes("text-indigo-500")
-        ui.label("Welcome to PiqShelf").classes("text-3xl font-bold text-gray-800")
+    with ui.column().classes("w-full h-screen items-center justify-center gap-8").style(
+        "background: var(--pm-app-bg)"
+    ):
+        ui.icon("photo_library", size="xl").style("color: var(--pm-accent)")
+        ui.label("Welcome to PiqShelf").classes("pm-display")
         ui.label(
             "Point PiqShelf at your photos folder and your library will be ready in minutes."
-        ).classes("text-gray-500 text-center max-w-md")
+        ).classes("pm-body text-center max-w-md").style("color: var(--pm-text-secondary)")
 
-        status_label = ui.label("").classes("text-red-500 text-sm")
+        status_label = ui.label("").classes("pm-caption").style("color: var(--pm-accent-text)")
 
         async def pick_folder() -> None:
             folder = await _pick_folder()
@@ -70,6 +72,4 @@ def render_onboarding(ctx: AppContext, on_done: Callable[[], None]) -> None:
             svc.start_indexing(ctx.settings, repo, ctx.tagger, ctx.runner)
             on_done()
 
-        ui.button("Choose Photos Folder", on_click=pick_folder).props(
-            "color=indigo size=lg"
-        )
+        ui.button("Choose Photos Folder", on_click=pick_folder).props("size=lg")

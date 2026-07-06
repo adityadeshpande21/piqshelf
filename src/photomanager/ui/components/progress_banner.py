@@ -10,16 +10,16 @@ from photomanager.system.job_runner import JobRunner
 class ProgressBanner:
     def __init__(self, runner: JobRunner) -> None:
         self._runner = runner
-        self._container = ui.row().classes("w-full items-center gap-4 px-4 py-2 bg-blue-50 rounded")
+        self._container = ui.row().classes("pm-banner w-full items-center gap-4 px-4 py-2")
         self._build()
 
     def _build(self) -> None:
         with self._container:
-            self._icon = ui.icon("sync", size="sm").classes("text-blue-500")
-            self._label = ui.label("").classes("flex-1 text-sm")
+            self._icon = ui.icon("sync", size="sm").style("color: var(--pm-accent)")
+            self._label = ui.label("").classes("flex-1 pm-body")
             self._progress_bar = ui.linear_progress(value=0).classes("w-32")
             self._pause_btn = ui.button("Pause", on_click=self._toggle_pause).classes(
-                "text-xs"
+                remove="pm-btn", add="pm-btn-sm"
             )
 
         ui.timer(2.0, self._refresh)

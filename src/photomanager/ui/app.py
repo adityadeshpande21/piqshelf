@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from nicegui import ui
 
 from photomanager.services import lifecycle as svc
 from photomanager.services.context import create_context
+from photomanager.ui import theme
 from photomanager.ui.pages.albums import render_albums
 from photomanager.ui.pages.grid import render_grid
 from photomanager.ui.pages.onboarding import render_onboarding
 from photomanager.ui.pages.reconnect import render_reconnect
 from photomanager.ui.pages.settings import render_settings
+
+_SIDEBAR_WIDTH = 212
 
 
 def main() -> None:
@@ -16,36 +21,93 @@ def main() -> None:
 
     @ui.page("/")
     def index() -> None:
+        theme.apply()
         ui.add_head_html(
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
         )
+        dark_mode_el = ui.dark_mode(ctx.settings.dark_mode)
 
-        page_container = ui.column().classes("w-full")
+        root = ui.row().classes("w-full no-wrap gap-0").style(
+            "min-height: 100vh; margin: 0"
+        )
+
+        def nav_item(icon: str, label: str, active: bool, on_click: Callable[[], None]) -> None:
+            row_classes = "pm-nav-item items-center gap-2 w-full cursor-pointer"
+            if active:
+                row_classes += " active"
+            with ui.row().classes(row_classes).style("padding: 8px 10px").on(
+                "click", lambda: on_click()
+            ):
+                ui.icon(icon, size="xs")
+                ui.label(label)
+
+        def render_chrome(active: str) -> ui.column:
+            """Persistent sidebar + a content pane; returns the content pane to render into."""
+            with root:
+                with ui.column().classes("shrink-0 gap-1").style(
+                    f"width: {_SIDEBAR_WIDTH}px; background: var(--pm-sidebar-bg); "
+                    "border-right: 1px solid var(--pm-border); height: 100vh; "
+                    "padding: 18px 10px; overflow-y: auto"
+                ):
+                    with ui.row().classes("items-center gap-2").style(
+                        "padding: 8px 10px 18px"
+                    ):
+                        ui.element("div").style(
+                            "width: 26px; height: 26px; border-radius: 8px; "
+                            "background: linear-gradient(180deg, var(--pm-accent-hi), var(--pm-accent)); "
+                            "box-shadow: var(--shadow-accent)"
+                        )
+                        ui.label("Photos").classes("pm-heading")
+
+                    nav_item("photo_library", "Library", active == "library", show_grid)
+                    nav_item("photo_album", "Albums", active == "albums", show_albums)
+                    nav_item("settings", "Settings", active == "settings", show_settings)
+
+                    ui.space()
+
+                    with ui.row().classes("pm-status-card items-center gap-2").style(
+                        "padding: 8px 10px; margin: 0 4px"
+                    ):
+                        ui.element("div").classes("pm-status-dot")
+                        ui.label("Synced").classes("pm-caption")
+
+                content = ui.column().classes("flex-1 min-w-0 gap-0").style(
+                    "background: var(--pm-bg); height: 100vh; overflow-y: auto"
+                )
+            return content
 
         def show_grid() -> None:
-            page_container.clear()
-            with page_container:
-                render_grid(ctx, on_albums=show_albums, on_settings=show_settings)
-
-        def show_onboarding() -> None:
-            page_container.clear()
-            with page_container:
-                render_onboarding(ctx, on_done=show_grid)
-
-        def show_reconnect() -> None:
-            page_container.clear()
-            with page_container:
-                render_reconnect(ctx, on_change_folder=show_onboarding)
+            root.clear()
+            content = render_chrome("library")
+            with content:
+                render_grid(ctx)
 
         def show_albums() -> None:
-            page_container.clear()
-            with page_container:
+            root.clear()
+            content = render_chrome("albums")
+            with content:
                 render_albums(ctx, on_back=show_grid)
 
         def show_settings() -> None:
-            page_container.clear()
-            with page_container:
-                render_settings(ctx, on_back=show_grid, on_change_folder=show_onboarding)
+            root.clear()
+            content = render_chrome("settings")
+            with content:
+                render_settings(
+                    ctx,
+                    dark_mode_el,
+                    on_back=show_grid,
+                    on_change_folder=show_onboarding,
+                )
+
+        def show_onboarding() -> None:
+            root.clear()
+            with root:
+                render_onboarding(ctx, on_done=show_grid)
+
+        def show_reconnect() -> None:
+            root.clear()
+            with root:
+                render_reconnect(ctx, on_change_folder=show_onboarding)
 
         if ctx.settings.source_path is None:
             show_onboarding()

@@ -35,17 +35,30 @@ class FilterPanel:
                 icon="favorite",
                 selectable=True,
                 on_value_change=self._toggle_favorites,
-            ).props("outline")
-            self._count_label = ui.label("").classes("text-sm text-gray-400 ml-2")
+            )
+            self._count_label = ui.label("").classes("pm-caption ml-2")
+
+    def _chip_button(self, text: str, icon: str) -> ui.button:
+        return ui.button(text, icon=icon).classes(remove="pm-btn", add="pm-chip")
+
+    @staticmethod
+    def _set_active(button: ui.button, active: bool) -> None:
+        if active:
+            button.classes(add="on")
+        else:
+            button.classes(remove="on")
 
     # ── Date ──────────────────────────────────────────────────────────────────
 
     def _render_date_chip(self) -> None:
-        with ui.button("Date", icon="calendar_month").props("outline"), ui.menu(), ui.column().classes("p-4 gap-3 w-64"):
-            ui.label("Date range").classes("font-semibold")
+        self._date_btn = self._chip_button("Date", "calendar_month")
+        with self._date_btn, ui.menu(), ui.column().classes("p-4 gap-3 w-64"):
+            ui.label("Date range").classes("pm-body-strong")
             self._date_start = ui.date(on_change=self._apply_date).classes("w-full")
             self._date_end = ui.date(on_change=self._apply_date).classes("w-full")
-            ui.button("Clear", on_click=self._clear_date).props("flat dense")
+            ui.button("Clear", on_click=self._clear_date).classes(
+                remove="pm-btn", add="pm-btn-ghost"
+            )
 
     def _apply_date(self) -> None:
         start = self._date_start.value
@@ -54,19 +67,22 @@ class FilterPanel:
             start=date.fromisoformat(start) if start else None,
             end=date.fromisoformat(end) if end else None,
         )
+        self._set_active(self._date_btn, self._filters.date_range is not None)
         self._emit()
 
     def _clear_date(self) -> None:
         self._filters.date_range = None
         self._date_start.value = None
         self._date_end.value = None
+        self._set_active(self._date_btn, False)
         self._emit()
 
     # ── Place ─────────────────────────────────────────────────────────────────
 
     def _render_place_chip(self) -> None:
         places = self._unique_places()
-        with ui.button("Place", icon="place").props("outline"), ui.menu(), ui.column().classes("p-2 w-48"):
+        self._place_btn = self._chip_button("Place", "place")
+        with self._place_btn, ui.menu(), ui.column().classes("p-2 w-48"):
             for place in places[:20]:
                 p = place
                 ui.item(p, on_click=lambda _, p=p: self._set_place(p))
@@ -81,13 +97,15 @@ class FilterPanel:
 
     def _set_place(self, place: str | None) -> None:
         self._filters.place = place
+        self._set_active(self._place_btn, place is not None)
         self._emit()
 
     # ── Tag ───────────────────────────────────────────────────────────────────
 
     def _render_tag_chip(self) -> None:
         tags = self._tag_repo.all_tags()
-        with ui.button("Tag", icon="label").props("outline"), ui.menu(), ui.column().classes("p-2 w-48 max-h-64 overflow-y-auto"):
+        self._tag_btn = self._chip_button("Tag", "label")
+        with self._tag_btn, ui.menu(), ui.column().classes("p-2 w-48 max-h-64 overflow-y-auto"):
             for tag, count in tags[:30]:
                 t = tag
                 ui.item(f"{t.name} ({count})", on_click=lambda _, t=t: self._toggle_tag(t.name))
@@ -99,17 +117,20 @@ class FilterPanel:
             self._filters.tags.remove(name)
         else:
             self._filters.tags.append(name)
+        self._set_active(self._tag_btn, bool(self._filters.tags))
         self._emit()
 
     def _clear_tags(self) -> None:
         self._filters.tags.clear()
+        self._set_active(self._tag_btn, False)
         self._emit()
 
     # ── Camera ────────────────────────────────────────────────────────────────
 
     def _render_camera_chip(self) -> None:
         cameras = self._unique_cameras()
-        with ui.button("Camera", icon="camera_alt").props("outline"), ui.menu(), ui.column().classes("p-2 w-56"):
+        self._camera_btn = self._chip_button("Camera", "camera_alt")
+        with self._camera_btn, ui.menu(), ui.column().classes("p-2 w-56"):
             for camera in cameras[:20]:
                 c = camera
                 ui.item(c, on_click=lambda _, c=c: self._set_camera(c))
@@ -124,12 +145,18 @@ class FilterPanel:
 
     def _set_camera(self, camera: str | None) -> None:
         self._filters.camera = camera
+        self._set_active(self._camera_btn, camera is not None)
         self._emit()
 
     # ── Favorites ─────────────────────────────────────────────────────────────
 
     def _toggle_favorites(self, e: object) -> None:
-        self._filters.favorite_only = getattr(e, "value", False)
+        active = getattr(e, "value", False)
+        self._filters.favorite_only = active
+        if active:
+            self._fav_chip.classes(add="on favorite")
+        else:
+            self._fav_chip.classes(remove="on favorite")
         self._emit()
 
     # ── Emit ──────────────────────────────────────────────────────────────────

@@ -4,6 +4,7 @@ from nicegui import ui
 
 from photomanager.services import photos as photo_svc
 from photomanager.services.context import AppContext
+from photomanager.ui import theme
 
 
 def render_detail(
@@ -26,14 +27,13 @@ def render_detail(
 
     with ui.dialog().props("maximized") as dialog:
         dialog.open()
-        with ui.row().classes("w-full h-full bg-gray-900 gap-0"):
+        with ui.row().classes("w-full h-full gap-0").style("background: var(--pm-bg)"):
             # ── Left: image + nav ──────────────────────────────────────────
             with ui.column().classes("flex-1 items-center justify-center relative"):
                 img_el = ui.image(photo.thumb_path or "").classes(
                     "max-h-screen max-w-full object-contain"
                 )
 
-                # Prev / Next
                 def go_prev() -> None:
                     if current_index[0] > 0:
                         current_index[0] -= 1
@@ -44,16 +44,22 @@ def render_detail(
                         current_index[0] += 1
                         _reload(photo_ids_in_view[current_index[0]])
 
-                with ui.row().classes("absolute bottom-4 left-0 right-0 justify-center gap-4"):
-                    ui.button(icon="chevron_left", on_click=go_prev).props("round flat color=white")
-                    ui.button(icon="chevron_right", on_click=go_next).props("round flat color=white")
+                with ui.row().classes("absolute inset-y-0 left-0 right-0 items-center justify-between px-4"):
+                    theme.icon_button("chevron_left", on_click=go_prev)
+                    theme.icon_button("chevron_right", on_click=go_next)
+
+                fav_pill_container = ui.row().classes(
+                    "pm-action-pill absolute items-center gap-1 px-2 py-1"
+                ).style("bottom: 20px; left: 50%; transform: translateX(-50%)")
 
             # ── Right: metadata panel ──────────────────────────────────────
-            with ui.column().classes("w-72 bg-white h-full overflow-y-auto p-4 gap-4"):
-                ui.button(icon="close", on_click=dialog.close).props("flat dense").classes("self-end")
+            with ui.column().classes("overflow-y-auto p-4 gap-4").style(
+                "width: 236px; background: var(--pm-surface)"
+            ):
+                theme.icon_button("close", on_click=dialog.close).classes("self-end")
 
                 meta_col = ui.column().classes("gap-3 w-full")
-                _build_meta(meta_col, photo, repo, tag_repo, album_repo, ctx)
+                _build_meta(meta_col, photo, repo, tag_repo, album_repo, ctx, fav_pill_container)
 
     def _reload(new_id: int) -> None:
         new_photo = photo_svc.photo_detail(new_id, repo)
@@ -61,11 +67,15 @@ def render_detail(
             return
         img_el.source = new_photo.thumb_path or ""
         meta_col.clear()
-        _build_meta(meta_col, new_photo, repo, tag_repo, album_repo, ctx)
+        fav_pill_container.clear()
+        _build_meta(meta_col, new_photo, repo, tag_repo, album_repo, ctx, fav_pill_container)
 
 
-def _build_meta(col: ui.column, photo, repo, tag_repo, album_repo, ctx: AppContext) -> None:
+def _build_meta(col, photo, repo, tag_repo, album_repo, ctx: AppContext, fav_pill_container) -> None:
     from photomanager.ui.components.tag_editor import TagEditor
+
+    with fav_pill_container:
+        _render_favorite_pill(photo, repo)
 
     with col:
         # Date / place / camera
@@ -75,47 +85,43 @@ def _build_meta(col: ui.column, photo, repo, tag_repo, album_repo, ctx: AppConte
 
         ui.separator()
 
-        # Favorite
-        fav_btn = ui.button(
-            "Unfavorite" if photo.favorite else "Favorite",
-            icon="favorite" if photo.favorite else "favorite_border",
-            on_click=lambda: _toggle_fav(fav_btn, photo, repo),
-        ).props("outline")
-
-        ui.separator()
-
         # Tags
-        ui.label("Tags").classes("text-xs font-semibold text-gray-400 uppercase")
+        ui.label("Tags").classes("pm-eyebrow")
         tags = tag_repo.tags_for(photo.id)
         TagEditor(photo.id, tags, tag_repo)
 
         ui.separator()
 
         # Albums
-        ui.label("Albums").classes("text-xs font-semibold text-gray-400 uppercase")
+        ui.label("Albums").classes("pm-eyebrow")
         albums = album_repo.albums_for_photo(photo.id)
         for album in albums:
-            ui.chip(album.name, icon="photo_album").props("outline color=teal")
+            ui.chip(album.name, icon="photo_album").classes(remove="pm-chip", add="pm-tag-alb")
 
         all_albums = album_repo.list_all()
         if all_albums:
-            with ui.select(
+            ui.select(
                 {a.id: a.name for a, _ in all_albums},
                 label="Add to album",
                 on_change=lambda e: album_repo.add_photo(e.value, photo.id),
-            ).classes("w-full"):
-                pass
+            ).classes("w-full")
+
+
+def _render_favorite_pill(photo, repo) -> None:
+    def _toggle() -> None:
+        photo_svc.toggle_favorite(photo.id, repo)
+        photo.favorite = not photo.favorite
+        btn.props(f"icon={'favorite' if photo.favorite else 'favorite_border'}")
+        btn.classes(toggle="pm-favorite-on")
+
+    btn = ui.button(on_click=_toggle).props(
+        f"icon={'favorite' if photo.favorite else 'favorite_border'} round flat"
+    )
+    if photo.favorite:
+        btn.classes(add="pm-favorite-on")
 
 
 def _meta_row(icon: str, text: str) -> None:
     with ui.row().classes("items-start gap-2"):
-        ui.icon(icon, size="xs").classes("text-gray-400 mt-0.5")
-        ui.label(text).classes("text-sm text-gray-700")
-
-
-def _toggle_fav(btn: ui.button, photo, repo) -> None:
-    from photomanager.services import photos as svc
-    svc.toggle_favorite(photo.id, repo)
-    photo.favorite = not photo.favorite
-    btn.text = "Unfavorite" if photo.favorite else "Favorite"
-    btn.icon = "favorite" if photo.favorite else "favorite_border"
+        ui.icon(icon, size="xs").style("color: var(--pm-text-muted)")
+        ui.label(text).classes("pm-body")

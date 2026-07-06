@@ -40,6 +40,11 @@ def current_source(settings: Settings) -> Path | None:
     return settings.source_path
 
 
+def set_dark_mode(value: bool | None, settings: Settings) -> None:
+    settings.dark_mode = value
+    settings.save()
+
+
 def source_connected(settings: Settings) -> bool:
     source = settings.source_path
     if source is None:
