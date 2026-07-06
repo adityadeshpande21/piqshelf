@@ -36,7 +36,24 @@ class FilterPanel:
                 selectable=True,
                 on_value_change=self._toggle_favorites,
             )
+            self._render_semantic_input()
             self._count_label = ui.label("").classes("pm-caption ml-2")
+
+    # ── Semantic (description) search ────────────────────────────────────────
+
+    def _render_semantic_input(self) -> None:
+        self._semantic_input = (
+            ui.input(placeholder="Search by description…")
+            .classes("w-56")
+            .props("clearable")
+        )
+        self._semantic_input.on("keydown.enter", self._apply_semantic)
+        self._semantic_input.on("clear", self._apply_semantic)
+
+    def _apply_semantic(self) -> None:
+        text = (self._semantic_input.value or "").strip()
+        self._filters.semantic_query = text or None
+        self._emit()
 
     def _chip_button(self, text: str, icon: str) -> ui.button:
         return ui.button(text, icon=icon).classes(remove="pm-btn", add="pm-chip")

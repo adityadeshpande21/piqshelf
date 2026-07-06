@@ -44,4 +44,12 @@ def build_where(filters: FilterSet) -> tuple[str, list[Any]]:
     if filters.favorite_only:
         clauses.append("favorite = 1")
 
+    if filters.candidate_ids is not None:
+        if not filters.candidate_ids:
+            clauses.append("0")  # no candidates -> short-circuit to an empty result
+        else:
+            placeholders = ", ".join("?" * len(filters.candidate_ids))
+            clauses.append(f"id IN ({placeholders})")
+            params.extend(filters.candidate_ids)
+
     return " AND ".join(clauses), params

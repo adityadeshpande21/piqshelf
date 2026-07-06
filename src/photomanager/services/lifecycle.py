@@ -3,16 +3,19 @@ from __future__ import annotations
 import os
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
-from photomanager.ai.protocols import TaggerProvider
+from photomanager.ai.protocols import EmbedderProvider, TaggerProvider
 from photomanager.config.constants import SCAN_CURSOR_KEY
 from photomanager.config.settings import Settings
 from photomanager.data.connection import get_write_connection
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.data.schema import ensure_schema
+from photomanager.data.tag_repository import TagRepository
 from photomanager.domain.enums import JobKind, PhotoStatus
 from photomanager.domain.jobs import JobProgress
+from photomanager.indexing.embed_pipeline import run_embedding_pass
 from photomanager.indexing.pipeline import process_file
 from photomanager.indexing.scanner import scan_tree
 from photomanager.indexing.sync import run_sync
@@ -82,6 +85,7 @@ def start_indexing(
 
         write_conn = get_write_connection(settings.db_path)
         repo_w = PhotoRepository(write_conn)
+        tag_repo_w = TagRepository(write_conn)
 
         try:
             for i, file_path in enumerate(all_files):
@@ -95,7 +99,7 @@ def start_indexing(
 
                 progress.current_file = file_path.name
                 try:
-                    process_file(file_path, repo_w, tagger, settings, write_conn)
+                    process_file(file_path, repo_w, tagger, settings, write_conn, tag_repo_w)
                 except Exception:
                     progress.error_count += 1
                     repo_w.set_status(
@@ -142,8 +146,17 @@ def sync_now(
     def _sync_job(progress: JobProgress, pause_event: threading.Event) -> None:
         write_conn = get_write_connection(settings.db_path)
         repo_w = PhotoRepository(write_conn)
+        tag_repo_w = TagRepository(write_conn)
         try:
-            run_sync(settings.source_path, repo_w, tagger, settings, progress, pause_event)  # type: ignore[arg-type]
+            run_sync(
+                settings.source_path,  # type: ignore[arg-type]
+                repo_w,
+                tagger,
+                settings,
+                progress,
+                pause_event,
+                tag_repo_w,
+            )
         finally:
             write_conn.close()
 
@@ -152,3 +165,26 @@ def sync_now(
 
 def job_status(runner: JobRunner) -> JobProgress:
     return runner.status()
+
+
+def prepare_semantic_search(
+    settings: Settings,
+    repo: PhotoRepository,
+    embedder: EmbedderProvider,
+    runner: JobRunner,
+    on_done: Callable[[], None] | None = None,
+) -> None:
+    if runner.is_running():
+        return
+
+    def _embed_job(progress: JobProgress, pause_event: threading.Event) -> None:
+        write_conn = get_write_connection(settings.db_path)
+        repo_w = PhotoRepository(write_conn)
+        try:
+            run_embedding_pass(repo_w, embedder, progress, pause_event)
+        finally:
+            write_conn.close()
+            if on_done is not None:
+                on_done()
+
+    runner.submit(_embed_job, JobKind.EMBED)

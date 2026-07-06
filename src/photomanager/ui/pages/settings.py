@@ -88,10 +88,26 @@ def render_settings(
                                         "pm-caption font-mono"
                                     )
 
-            # Phase 2 placeholder
-            with ui.card().classes("pm-card w-full p-4 gap-3 opacity-50"):
+            # Semantic search
+            with ui.card().classes("pm-card w-full p-4 gap-3"):
                 ui.label("Semantic Search").classes("pm-body-strong")
                 ui.label(
-                    "Prepare on-device embeddings to enable description-based search. Available in Phase 2."
+                    "Prepare on-device embeddings to enable description-based search."
                 ).classes("pm-caption")
-                ui.button("Prepare Semantic Search", icon="psychology").props("disable")
+
+                def do_prepare_semantic() -> None:
+                    if ctx.settings.source_path is None:
+                        ui.notify("No photos folder configured", color="warning")
+                        return
+                    svc.prepare_semantic_search(
+                        ctx.settings,
+                        repo,
+                        ctx.embedder,
+                        ctx.runner,
+                        on_done=ctx.invalidate_searcher,
+                    )
+                    ui.notify("Preparing semantic search…", color="positive")
+
+                ui.button(
+                    "Prepare Semantic Search", icon="psychology", on_click=do_prepare_semantic
+                )

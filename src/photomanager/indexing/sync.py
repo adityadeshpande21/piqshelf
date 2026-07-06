@@ -8,6 +8,7 @@ from photomanager.ai.protocols import TaggerProvider
 from photomanager.config.constants import SCAN_CURSOR_KEY
 from photomanager.config.settings import Settings
 from photomanager.data.photo_repository import PhotoRepository
+from photomanager.data.tag_repository import TagRepository
 from photomanager.domain.enums import PhotoStatus
 from photomanager.domain.jobs import JobProgress
 from photomanager.indexing.pipeline import process_file
@@ -21,6 +22,7 @@ def run_sync(
     settings: Settings,
     progress: JobProgress,
     pause_event: threading.Event,
+    tag_repo: TagRepository | None = None,
 ) -> None:
     """Incremental sync: detect new, changed, moved, and missing files."""
     # Snapshot of what the index currently knows
@@ -57,7 +59,7 @@ def run_sync(
                     continue
 
             # New or changed: run through pipeline (handles move detection internally)
-            photo = process_file(file_path, repo, tagger, settings, repo._conn)
+            photo = process_file(file_path, repo, tagger, settings, repo._conn, tag_repo)
             accounted_hashes.add(photo.content_hash)
         except Exception:
             progress.error_count += 1

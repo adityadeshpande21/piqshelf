@@ -20,6 +20,10 @@ def render_grid(ctx: AppContext) -> None:
     current_filters: list[FilterSet] = [FilterSet()]
 
     def fetch(filters: FilterSet, page: Page):  # type: ignore[no-untyped-def]
+        if filters.semantic_query:
+            return photo_svc.search_photos(
+                filters, page, repo, searcher=ctx.searcher(), embedder=ctx.embedder
+            )
         return photo_svc.search_photos(filters, page, repo)
 
     def on_filter_change(new_filters: FilterSet) -> None:

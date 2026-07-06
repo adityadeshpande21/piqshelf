@@ -1,18 +1,32 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
+from photomanager.ai.protocols import EmbedderProvider
 from photomanager.data.album_repository import AlbumRepository
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.data.tag_repository import TagRepository
 from photomanager.domain.entities import Album, Photo
 from photomanager.domain.enums import TagSource
 from photomanager.search.filters import FilterSet, Page
+from photomanager.search.semantic import SemanticSearcher
 
 
 def search_photos(
     filters: FilterSet,
     page: Page,
     repo: PhotoRepository,
+    searcher: SemanticSearcher | None = None,
+    embedder: EmbedderProvider | None = None,
 ) -> tuple[list[Photo], int]:
+    if filters.semantic_query and searcher is not None and embedder is not None:
+        candidate_ids = searcher.search(filters.semantic_query, embedder, top_k=500)
+        ranked_filters = replace(filters, candidate_ids=candidate_ids)
+        photos = repo.query(ranked_filters, page)
+        count = repo.count(ranked_filters)
+        rank = {photo_id: i for i, photo_id in enumerate(candidate_ids)}
+        photos.sort(key=lambda p: rank.get(p.id, len(candidate_ids)))
+        return photos, count
     return repo.query(filters, page), repo.count(filters)
 
 

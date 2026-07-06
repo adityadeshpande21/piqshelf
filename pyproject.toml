@@ -9,6 +9,10 @@ dependencies = [
     "pillow-heif>=0.20.0",
     "pywebview>=6.2.1",
     "reverse-geocoder>=1.5.1",
+    "numpy>=1.26",
+    "pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'",
+    "mlx>=0.20; sys_platform == 'darwin'",
+    "mlx-embeddings>=0.1.0; sys_platform == 'darwin'",
 ]
 
 [project.scripts]
@@ -68,9 +72,15 @@ ignore_imports = [
     "photomanager.services.lifecycle -> photomanager.indexing.*",
     "photomanager.services.lifecycle -> photomanager.ai.*",
     "photomanager.services.photos -> photomanager.data.*",
+    "photomanager.services.photos -> photomanager.ai.*",
     "photomanager.indexing.pipeline -> photomanager.data.*",
     "photomanager.indexing.pipeline -> photomanager.ai.*",
     "photomanager.data.photo_repository -> photomanager.search.*",
+    "photomanager.search.semantic -> photomanager.ai.*",
+    "photomanager.search.semantic -> photomanager.data.*",
+    "photomanager.indexing.embed_pipeline -> photomanager.ai.*",
+    "photomanager.indexing.embed_pipeline -> photomanager.data.*",
+    "photomanager.indexing.sync -> photomanager.data.*",
 ]
 
 [[tool.importlinter.contracts]]

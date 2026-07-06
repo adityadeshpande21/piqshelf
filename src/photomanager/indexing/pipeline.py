@@ -7,8 +7,9 @@ from pathlib import Path
 from photomanager.ai.protocols import TaggerProvider
 from photomanager.config.settings import Settings
 from photomanager.data.photo_repository import PhotoRepository
+from photomanager.data.tag_repository import TagRepository
 from photomanager.domain.entities import Photo
-from photomanager.domain.enums import PhotoStatus
+from photomanager.domain.enums import PhotoStatus, TagSource
 from photomanager.indexing.exif import extract_exif
 from photomanager.indexing.geocode import reverse_geocode
 from photomanager.indexing.hasher import compute_hash, fast_path_changed
@@ -21,6 +22,7 @@ def process_file(
     tagger: TaggerProvider,
     settings: Settings,
     write_conn: sqlite3.Connection,
+    tag_repo: TagRepository | None = None,
 ) -> Photo:
     """Process a single file through the indexing pipeline. One transaction per file."""
     st = path.stat()
@@ -76,7 +78,10 @@ def process_file(
     photo_id = repo.upsert(photo)
     photo.id = photo_id
 
-    # Tags are stored in Phase 1b; null_provider returns [] so this is a no-op for 1a
-    _ = tags
+    if tag_repo is not None:
+        for name in tags:
+            tag = tag_repo.get_or_create(name)
+            if not tag_repo.is_suppressed(photo_id, tag.id):
+                tag_repo.add(photo_id, tag.id, TagSource.AUTO)
 
     return photo

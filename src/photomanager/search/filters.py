@@ -18,7 +18,8 @@ class FilterSet:
     tags: list[str] = field(default_factory=list)
     camera: str | None = None
     favorite_only: bool = False
-    semantic_query: str | None = None  # Phase 2
+    semantic_query: str | None = None
+    candidate_ids: list[int] | None = None  # set by services.photos when semantic_query is active
 
     def where_clause(self) -> tuple[str, list[Any]]:
         from photomanager.search.query_builder import build_where

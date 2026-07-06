@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from nicegui import ui
 
-from photomanager.domain.enums import JobState
+from photomanager.domain.enums import JobKind, JobState
 from photomanager.services import lifecycle as svc
 from photomanager.system.job_runner import JobRunner
 
@@ -38,19 +38,19 @@ class ProgressBanner:
             ratio = progress.done / progress.total
             self._progress_bar.set_value(ratio)
             eta = f" (~{int(progress.eta_seconds)}s remaining)" if progress.eta_seconds else ""
-            self._label.set_text(
-                f"Indexing: {progress.done} / {progress.total}{eta}"
-            )
+            verb = "Preparing semantic search" if progress.kind == JobKind.EMBED else "Indexing"
+            self._label.set_text(f"{verb}: {progress.done} / {progress.total}{eta}")
         else:
             self._progress_bar.set_value(0)
-            self._label.set_text(f"Scanning… {progress.done} files found")
+            verb = "Embedding" if progress.kind == JobKind.EMBED else "Scanning"
+            self._label.set_text(f"{verb}… {progress.done} files found")
 
         if progress.state == JobState.PAUSED:
             self._pause_btn.set_text("Resume")
             self._icon.name = "pause"
         else:
             self._pause_btn.set_text("Pause")
-            self._icon.name = "sync"
+            self._icon.name = "psychology" if progress.kind == JobKind.EMBED else "sync"
 
     def _toggle_pause(self) -> None:
         progress = svc.job_status(self._runner)
