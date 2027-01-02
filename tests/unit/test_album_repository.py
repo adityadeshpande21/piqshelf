@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from photomanager.data.album_repository import AlbumRepository
@@ -21,7 +21,7 @@ def insert_photo(repo: PhotoRepository, content_hash: str) -> int:
         id=0, content_hash=content_hash,
         path=Path(f"/tmp/{content_hash}.jpg"), filename=f"{content_hash}.jpg",
         mtime=1700000000, filesize=1024, status=PhotoStatus.INDEXED,
-        taken_at=datetime(2023, 1, 1, tzinfo=timezone.utc),
+        taken_at=datetime(2023, 1, 1, tzinfo=UTC),
     ))
 
 

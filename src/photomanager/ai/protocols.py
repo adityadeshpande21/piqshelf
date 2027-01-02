@@ -1,28 +1,33 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-from pathlib import Path
+from collections.abc import Callable, Sequence
 from typing import Protocol, runtime_checkable
 
+import numpy as np
+from numpy.typing import NDArray
 from PIL import Image
 
 from photomanager.domain.faces import FoundFace
 
-
-@runtime_checkable
-class TaggerProvider(Protocol):
-    def tag(self, image_path: Path) -> list[str]: ...
+Vectors = NDArray[np.float32]
 
 
 @runtime_checkable
-class EmbedderProvider(Protocol):
-    def warm_up(self) -> None:
-        """Load the model now (blocking). Raises if embeddings are unavailable
-        on this machine -- callers use that to mark semantic search unavailable."""
+class PictureProvider(Protocol):
+    """Turns pictures and words into numbers that are close together when the words describe
+    the picture."""
+
+    def is_ready(self) -> bool:
+        """True once the model is on this Mac."""
         ...
 
-    def embed_image(self, image_path: Path) -> bytes: ...
-    def embed_text(self, query: str) -> bytes: ...
+    def fetch(self, on_progress: Callable[[int, int], None] = ...) -> None:
+        """One-time download of the model. Raises with a readable message."""
+        ...
+
+    def pictures(self, images: Sequence[Image.Image]) -> Vectors: ...
+
+    def words(self, texts: Sequence[str]) -> Vectors: ...
 
 
 @runtime_checkable

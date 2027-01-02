@@ -16,7 +16,6 @@ from photomanager.ui.components.border_settings import open_border_dialog
 from photomanager.ui.components.confirm_dialog import open_confirm_dialog
 from photomanager.ui.components.layout_picker import open_layout_picker
 from photomanager.ui.components.page_rail import PageRail
-from photomanager.ui.components.progress_banner import ProgressBanner
 from photomanager.ui.components.tray_grid import TrayGrid
 
 _SHEET_WIDTH_PX = 360
@@ -124,7 +123,7 @@ def render_print_canvas(
         n = len(placements)
         body = (
             f"This page has {n} photo{'s' if n != 1 else ''}. They'll be removed from the "
-            "print album -- your photos and the source album won't be touched."
+            "print. Your photos and the album stay as they are."
         )
         open_confirm_dialog(
             "Delete this page?", body, "Delete page", lambda: _do_delete_page(page.id)
@@ -144,14 +143,14 @@ def render_print_canvas(
     def _arm_fill(slot_index: int) -> None:
         pending_action["mode"] = "fill"
         pending_action["slot_index"] = slot_index
-        tray_hint.set_text("Tap a photo below to fill the slot.")
+        tray_hint.set_text("Choose a photo below")
         cancel_btn.set_visibility(True)
         _refresh_canvas()
 
     def _arm_swap(slot_index: int) -> None:
         pending_action["mode"] = "swap_source"
         pending_action["slot_index"] = slot_index
-        tray_hint.set_text("Tap another slot to swap -- or this slot again to cancel.")
+        tray_hint.set_text("Choose the place to swap with")
         cancel_btn.set_visibility(True)
         _refresh_canvas()
 
@@ -218,7 +217,7 @@ def render_print_canvas(
         if source_album_id is not None:
             placed = len(print_repo.placement_counts_for_album(print_album_id))
             tray_meta_label.set_text(
-                f"{total_photos} photo{'s' if total_photos != 1 else ''} · {placed} placed"
+                f"{theme.photos(total_photos)} ({placed} placed)"
             )
 
     def _refresh_canvas() -> None:
@@ -228,9 +227,9 @@ def render_print_canvas(
 
         if page is None:
             with canvas_container, ui.column().classes("items-center py-16 gap-3"):
-                ui.icon("local_printshop", size="xl").style("color: var(--pm-text-muted)")
+                ui.icon("print", size="xl").style("color: var(--pm-text-muted)")
                 ui.label("No pages yet").classes("pm-body")
-                ui.label("Use the + tile in the rail to add one.").classes("pm-caption")
+                ui.label("Add one with the plus on the left.").classes("pm-caption")
             return
 
         template = print_service.get_template(page.template_id)
@@ -243,7 +242,7 @@ def render_print_canvas(
         with canvas_container:
             with ui.element("div").style(
                 f"position: relative; width: {_SHEET_WIDTH_PX}px; height: {sheet_height_px}px; "
-                f"background: {sheet_bg}; border-radius: 4px; box-shadow: var(--shadow-lift);"
+                f"background: {sheet_bg}; border-radius: 2px; box-shadow: var(--shadow-lift);"
             ):
                 for slot_index, slot in enumerate(template.slots):
                     pos_style = paper_diagram.slot_style(
@@ -295,7 +294,7 @@ def render_print_canvas(
                                 ui.icon("add").style("color: var(--pm-text-muted)")
 
             page_count = len(print_repo.pages_for(print_album_id))
-            ui.label(f"Page {page.position + 1} of {page_count} · {template.label}").classes(
+            ui.label(f"Page {page.position + 1} of {page_count}").classes(
                 "pm-caption"
             )
 
@@ -304,12 +303,12 @@ def render_print_canvas(
             print_album_id, print_repo, photo_repo, ctx.settings, ctx.runner
         )
         if result == print_service.RenderStartResult.ALREADY_RUNNING:
-            ui.notify("Another job is already running -- try again shortly.")
+            ui.notify("This PDF is already being made.")
             return
         if result == print_service.RenderStartResult.PHOTOS_AWAY:
             ui.notify("Connect the drive with these photos first. Prints are made from the originals.")
             return
-        ui.notify("Rendering…")
+        ui.notify("Making the PDF. Save it from the top once it is ready.")
 
     def _refresh_save_visibility() -> None:
         save_btn.set_visibility(pdf_path.exists())
@@ -320,7 +319,7 @@ def render_print_canvas(
             if print_service.save_pdf(print_album_id, dest, ctx.settings):
                 ui.notify(f"Saved to {dest}")
             else:
-                ui.notify("Nothing rendered yet -- hit Print / Export first.")
+                ui.notify("Make the PDF first, then save it.")
 
     def _do_delete_album() -> None:
         print_service.delete_print_album(print_album_id, print_repo, ctx.settings)
@@ -342,37 +341,29 @@ def render_print_canvas(
         total_placements = sum(len(print_repo.placements_for(p.id)) for p in all_pages)
         body = (
             f"This will remove {len(all_pages)} page{'s' if len(all_pages) != 1 else ''} and "
-            f"{total_placements} placement{'s' if total_placements != 1 else ''}. "
-            "Your photos and the source album won't be touched."
+            f"{total_placements} photo{'s' if total_placements != 1 else ''} on them. "
+            "Your photos and the album stay as they are."
         )
-        open_confirm_dialog("Delete print album?", body, "Delete", _do_delete_album)
+        open_confirm_dialog("Delete this print?", body, "Delete", _do_delete_album)
 
     # -- layout -----------------------------------------------------------
 
-    with ui.column().classes("w-full min-h-screen gap-0").style("background: var(--pm-bg)"):
-        with ui.row().classes("w-full items-center px-6 py-3 gap-4").style(
-            "border-bottom: 1px solid var(--pm-border)"
+    with ui.column().classes("w-full gap-0 no-wrap").style("height: 100vh"):
+        with ui.row().classes("w-full items-center px-6 py-3 gap-2 no-wrap").style(
+            "border-bottom: 1px solid var(--pm-border); flex: none"
         ):
-            theme.icon_button("arrow_back", on_click=on_back)
-            ui.label(print_album.name).classes("pm-title")
-            ui.chip(print_album.paper_size).classes("pm-chip")
+            theme.icon_button("arrow_back", on_click=on_back, tooltip="All prints")
+            ui.label(print_album.name).classes("pm-title pm-wrap")
+            ui.label(print_album.paper_size).classes("pm-caption")
             ui.space()
-            change_layout_btn = theme.ghost_button(
-                "Change layout", on_click=_change_layout_for_current
-            )
-            theme.ghost_button("Border", on_click=_open_border_settings)
-            save_btn = theme.ghost_button("Save PDF…", on_click=_do_save)
+            change_layout_btn = theme.ghost_button("Layout", icon="grid_view", on_click=_change_layout_for_current)
+            theme.ghost_button("Border", icon="crop_square", on_click=_open_border_settings)
+            save_btn = theme.ghost_button("Save PDF", icon="download", on_click=_do_save)
             save_btn.set_visibility(pdf_path.exists())
-            ui.button("Print / Export", icon="picture_as_pdf", on_click=_do_render)
-            theme.icon_button(
-                "delete_outline", tooltip="Delete print album", on_click=_confirm_delete_album
-            )
+            ui.button("Make PDF", icon="picture_as_pdf", on_click=_do_render)
+            theme.icon_button("delete_outline", tooltip="Delete", on_click=_confirm_delete_album)
 
-        ProgressBanner(ctx.runner)
-
-        with ui.row().classes("w-full gap-0").style(
-            "flex: 1 1 auto; min-height: 0; height: calc(100vh - 130px);"
-        ):
+        with ui.row().classes("w-full gap-0 no-wrap").style("flex: 1 1 auto; min-height: 0"):
             rail = PageRail(
                 print_repo, print_album_id, paper_w_mm, paper_h_mm,
                 on_select=_select_page, on_add=_add_page,
@@ -381,8 +372,7 @@ def render_print_canvas(
             )
 
             canvas_container = ui.column().classes("flex-1 items-center py-10 gap-2").style(
-                "overflow-y: auto; "
-                "background: radial-gradient(circle at top, var(--pm-bg), var(--pm-app-bg));"
+                "overflow-y: auto; height: 100%; background: var(--pm-side)"
             )
 
             with ui.column().classes("gap-0").style(
@@ -398,7 +388,7 @@ def render_print_canvas(
                     cancel_btn.set_visibility(False)
 
                 if source_album_id is None:
-                    ui.label("This print album has no source album.").classes(
+                    ui.label("The album this was made from is gone.").classes(
                         "px-4 pm-caption"
                     )
                     tray = None

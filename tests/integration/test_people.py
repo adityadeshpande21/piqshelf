@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from photomanager.ai.null_provider import NullTagger
 from photomanager.config.settings import Settings
 from photomanager.data.connection import get_write_connection
 from photomanager.data.people_repository import PeopleRepository
@@ -20,9 +19,9 @@ from photomanager.domain.faces import FoundFace
 from photomanager.domain.jobs import JobProgress
 from photomanager.indexing import face_grouping
 from photomanager.search.filters import FilterSet, Page
-from photomanager.services import lifecycle
 from photomanager.services import people as svc
 from photomanager.services import sources
+from photomanager.services.work import Work
 from photomanager.system.job_runner import JobRunner
 
 AAI, BABA, NOBODY = (200, 0, 0), (0, 0, 200), (255, 255, 255)
@@ -65,6 +64,43 @@ def photo(path: Path, left: tuple[int, int, int], right: tuple[int, int, int] = 
     return path
 
 
+class StubModel:
+    """A picture model that knows five colours. Words and pictures meet when they name one."""
+
+    names = ("red", "green", "blue", "yellow", "black")
+    colors = np.array([[200, 0, 0], [0, 200, 0], [0, 0, 200], [200, 200, 0], [0, 0, 0]], np.float32)
+
+    def __init__(self) -> None:
+        self.ready, self.looked = False, 0
+
+    def is_ready(self) -> bool:
+        return self.ready
+
+    def fetch(self, on_progress=lambda *_: None) -> None:  # type: ignore[no-untyped-def]
+        on_progress(1, 1)
+        self.ready = True
+
+    def _vector(self, parts: np.ndarray) -> np.ndarray:
+        found = np.zeros(768, np.float32)
+        found[:5] = parts
+        found[5] = 0.05
+        return found / np.linalg.norm(found)
+
+    def pictures(self, images):  # type: ignore[no-untyped-def]
+        self.looked += len(images)
+        out = []
+        for image in images:
+            pixel = np.asarray(image.convert("RGB").resize((1, 1)), np.float32)[0, 0]
+            out.append(self._vector(np.maximum(0, 1 - np.abs(self.colors - pixel).sum(1) / 260)))
+        return np.stack(out)
+
+    def words(self, texts):  # type: ignore[no-untyped-def]
+        return np.stack([self._vector(np.array([float(n in t) for n in self.names])) for t in texts])
+
+    def certainty(self, likeness: np.ndarray) -> np.ndarray:
+        return np.clip(likeness, 0, 1) ** 8
+
+
 class Library:
     def __init__(self, tmp: Path) -> None:
         self.root = tmp / "drive"
@@ -80,11 +116,11 @@ class Library:
         self.conn = get_write_connection(self.settings.db_path)
         self.photos, self.people = PhotoRepository(self.conn), PeopleRepository(self.conn)
         self.finder, self.runner = StubFinder(), JobRunner()
+        self.work = Work(self.settings, self.runner, self.finder, StubModel())
 
     def sync(self) -> JobProgress:
-        lifecycle.sync_now(self.settings, self.photos, NullTagger(), self.runner, self.finder)
-        assert self.runner._thread is not None
-        self.runner._thread.join()
+        self.work.check(everything=True)
+        self.runner.join()
         return self.runner.status()
 
     def names(self, person_id: int) -> set[str]:
@@ -123,8 +159,8 @@ def test_no_people_unless_wanted(lib: Library) -> None:
     lib.settings.find_people = False
     lib.sync()
     assert lib.finder.looked == 0 and not lib.finder.ready
-    svc.find_people(lib.settings, lib.finder, lib.runner)
-    lib.runner._thread.join()  # type: ignore[union-attr]
+    lib.work.find_people()
+    lib.runner.join()
     assert lib.settings.find_people and lib.people.unnamed_count() == 2
 
 
@@ -223,8 +259,8 @@ def test_interrupted_run_carries_on(lib: Library, monkeypatch: pytest.MonkeyPatc
         svc.people_job(lib.settings, lib.finder)(progress, event)
     assert lib.people.unseen_count() == 7 and svc.is_waiting(lib.settings, lib.photos)
     lib.finder.fail_after = None
-    assert lifecycle.resume_pending(lib.settings, lib.photos, NullTagger(), lib.runner, lib.finder)
-    lib.runner._thread.join()  # type: ignore[union-attr]
+    lib.work.carry_on()
+    lib.runner.join()
     assert lib.people.unnamed_count() == 2 and not svc.is_waiting(lib.settings, lib.photos)
 
 
@@ -271,3 +307,18 @@ def test_few_new_photos_in_a_large_library(lib: Library, monkeypatch: pytest.Mon
     [again] = lib.people.unnamed(10)
     assert again.id != baba.id and again.photo_count == 7
     assert "both-new.jpg" in lib.names(aai)
+
+
+def test_dogs_are_not_people(lib: Library) -> None:
+    lib.sync()
+    from photomanager.data.tag_repository import TagRepository
+
+    tags = TagRepository(lib.conn)
+    dog = tags.get_or_create("Dog")
+    groups = lib.people.unnamed(10)
+    for p in lib.photos.query(FilterSet(people=[groups[0].id]), Page()):
+        tags.add(p.id, dog.id)
+    assert lib.people.set_aside_who_is_nobody(["Dog"]) == 1
+    assert [g.id for g in lib.people.unnamed(10)] == [groups[1].id]
+    lib.people.set_hidden(groups[0].id, False)  # the user wants to see them after all
+    assert lib.people.set_aside_who_is_nobody(["Dog"]) == 0 and len(lib.people.unnamed(10)) == 2

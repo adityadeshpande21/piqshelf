@@ -1,160 +1,95 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-
 from nicegui import ui
 
 from photomanager.search.filters import FilterSet, Page
-from photomanager.services.context import AppContext
-from photomanager.ui import theme
+from photomanager.services import photos as photo_svc
+from photomanager.ui import media, theme
+from photomanager.ui.components.dialogs import ask_text, confirm
+from photomanager.ui.pages.wall_page import Action, WallPage
+from photomanager.ui.shell import Place, Shell
 
 
-def render_albums(
-    ctx: AppContext,
-    on_back: Callable[[], None],
-    on_open_print_canvas: Callable[[int], None],
-) -> None:
-    repo = ctx.read_repo()
-    album_repo = ctx.album_repo()
+def albums(shell: Shell, place: Place) -> None:
+    repo = shell.ctx.album_repo()
 
-    with ui.column().classes("w-full min-h-screen gap-0").style(
-        "background: var(--pm-bg)"
-    ):
-        with ui.row().classes("w-full items-center px-6 py-3 gap-4").style(
-            "border-bottom: 1px solid var(--pm-border)"
-        ):
-            theme.icon_button("arrow_back", on_click=on_back)
-            ui.label("Albums").classes("pm-title")
-            ui.space()
-            ui.button(
-                icon="add", on_click=lambda: _create_album_dialog(album_repo, _refresh)
-            ).props("round")
+    async def create() -> None:
+        name = await ask_text("New album", "", "Create")
+        if name:
+            shell.go(Place("album", repo.create(name).id))
 
-        albums_container = ui.column().classes("w-full p-6 gap-3")
-
-        def _refresh() -> None:
-            albums_container.clear()
-            _render_album_list(
-                albums_container, album_repo, repo, ctx, on_back, on_open_print_canvas
-            )
-
-        _refresh()
-
-
-def _render_album_list(
-    container: ui.column,
-    album_repo,
-    repo,
-    ctx: AppContext,
-    on_back,
-    on_open_print_canvas: Callable[[int], None],
-) -> None:
-    albums = album_repo.list_all()
-    with container:
-        if not albums:
-            with ui.column().classes("items-center py-16 gap-4 w-full"):
-                ui.icon("photo_album", size="xl").style("color: var(--pm-text-muted)")
-                ui.label("No albums yet").classes("pm-body").style(
-                    "color: var(--pm-text-muted)"
-                )
-                return
-
-        with ui.element("div").classes(
-            "grid w-full"
-            " [grid-template-columns:repeat(auto-fill,minmax(190px,1fr))]"
-        ).style("gap: 18px"):
-            for album, count in albums:
-                a = album
-                with ui.card().tight().classes("pm-card cursor-pointer").style(
-                    "border-radius: 14px"
-                ).on(
-                    "click",
-                    lambda _, a=a: _open_album(
-                        a.id, a.name, album_repo, repo, ctx, on_back, on_open_print_canvas
-                    ),
-                ):
-                    photos = album_repo.photos_in(a.id, Page(limit=1))
-                    if photos and photos[0].thumb_path:
-                        ui.image(photos[0].thumb_path).classes("w-full h-32 object-cover")
-                    else:
-                        ui.element("div").classes("w-full h-32").style(
-                            "background: var(--pm-track)"
-                        )
-                    with ui.card_section():
-                        ui.label(a.name).classes("pm-body-strong")
-                        ui.label(f"{count} photo{'s' if count != 1 else ''}").classes(
-                            "pm-caption"
-                        )
+    with ui.element("div").classes("pm-top"), ui.element("div").classes("pm-bar"):
+        ui.label("Albums").classes("pm-title")
+        ui.space()
+        ui.button("New album", icon="add", on_click=create)
+    with ui.element("div").classes("pm-body-area"):
+        found = photo_svc.list_albums(repo)
+        if not found:
+            theme.empty("photo_album", "No albums yet", "Choose some photos anywhere, then press Album.")
+            return
+        with ui.element("div").classes("pm-cards"):
+            for album, n in found:
+                cover = next(iter(repo.photos_in(album.id, Page(limit=1))), None)
+                with theme.clickable(
+                    ui.element("div"), lambda a=album: shell.go(Place("album", a.id)), album.name
+                ).classes("pm-card"):
+                    with ui.element("div").classes("cover"):
+                        if cover is not None:
+                            ui.element("img").props(f'src="{media.thumb(cover.id)}" alt="" loading=lazy')
+                    with ui.column().classes("gap-0"):
+                        ui.label(album.name).classes("name")
+                        ui.label(theme.photos(n)).classes("pm-caption")
 
 
-def _open_album(
-    album_id: int,
-    album_name: str,
-    album_repo,
-    repo,
-    ctx: AppContext,
-    on_back,
-    on_open_print_canvas: Callable[[int], None],
-) -> None:
-    from photomanager.ui.components.photo_grid import PhotoGrid
+def album(shell: Shell, place: Place, start: FilterSet | None = None) -> None:
+    repo = shell.ctx.album_repo()
+    found = repo.get(place.id)
+    if found is None:
+        shell.go(Place("albums"), remember=False)
+        return
 
-    with ui.dialog().props("maximized") as dlg:
-        dlg.open()
-        with ui.column().classes("w-full min-h-screen gap-0").style(
-            "background: var(--pm-bg)"
-        ):
-            with ui.row().classes("w-full items-center px-6 py-3 gap-4").style(
-                "border-bottom: 1px solid var(--pm-border)"
-            ):
-                theme.icon_button("arrow_back", on_click=dlg.close)
-                ui.label(album_name).classes("pm-title")
+    async def rename() -> None:
+        name = await ask_text("Change the name", found.name, "Save")
+        if name:
+            repo.rename(found.id, name)
+            shell.again()
+
+    async def delete() -> None:
+        if await confirm(f"Delete the album {found.name}?", "Only the album goes. Its photos stay.", "Delete album"):
+            repo.delete(found.id)
+            shell.go(Place("albums"), remember=False)
+
+    def take_out(ids: list[int]) -> None:
+        photo_svc.remove_from_album(found.id, ids, repo)
+        ui.notify(f"{theme.photos(len(ids))} taken out of {found.name}")
+
+    def make_print() -> None:
+        from photomanager.ui.pages.print_albums import open_new_print_album_dialog
+
+        open_new_print_album_dialog(
+            shell.ctx.print_repo(), repo, found.id, lambda: None, lambda i: shell.go(Place("print", i))
+        )
+
+    def head() -> None:
+        with ui.element("div").classes("pm-head"):
+            with ui.element("nav").classes("pm-crumbs"):
+                theme.link("Albums", on_click=lambda: shell.go(Place("albums")))
+            with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                ui.label(found.name).classes("pm-title pm-wrap")
+                theme.icon_button("edit", on_click=rename, tooltip="Change the name", small=True)
                 ui.space()
+                theme.ghost_button("Print", icon="print", on_click=make_print)
+                ui.button("Share", icon="ios_share", on_click=share)
+                with theme.icon_button("more_horiz", tooltip="More"), ui.menu():
+                    ui.menu_item("Delete this album", delete)
+            ui.label(theme.photos(repo.count_in(found.id))).classes("pm-sub")
 
-                def _create_print_album_from_here() -> None:
-                    from photomanager.ui.pages.print_albums import (
-                        open_new_print_album_dialog,
-                    )
+    def share() -> None:
+        if page.view is not None and page.view.total:
+            shell.pages["share"](shell, shell.ctx.views.ids(page.view), title=found.name)
 
-                    def _on_open(print_album_id: int) -> None:
-                        dlg.close()
-                        on_open_print_canvas(print_album_id)
-
-                    open_new_print_album_dialog(
-                        ctx.print_repo(), album_repo, album_id, lambda: None, _on_open
-                    )
-
-                theme.ghost_button(
-                    "Create print album",
-                    icon="local_printshop",
-                    on_click=_create_print_album_from_here,
-                )
-
-            def fetch(filters: FilterSet, page: Page):  # type: ignore[no-untyped-def]
-                photos = album_repo.photos_in(album_id, page)
-                total = album_repo.count_in(album_id)
-                return photos, total
-
-            def on_photo_click(photo_id: int) -> None:
-                from photomanager.ui.pages.detail import render_detail
-                photo_ids = [p.id for p in album_repo.photos_in(album_id, Page(limit=1000))]
-                render_detail(photo_id, ctx, photo_ids, on_close=None)
-
-            PhotoGrid(fetch, on_photo_click)
-
-
-def _create_album_dialog(album_repo, on_done) -> None:
-    with ui.dialog() as dlg:
-        dlg.open()
-        with ui.column().classes("pm-panel w-80 gap-4"):
-            ui.label("New Album").classes("pm-heading")
-            name_input = ui.input(label="Album name").classes("w-full")
-            with ui.row().classes("justify-end gap-2 w-full"):
-                theme.ghost_button("Cancel", on_click=dlg.close)
-
-                def _save() -> None:
-                    name = name_input.value.strip()
-                    if name:
-                        album_repo.create(name)
-                        dlg.close()
-                        on_done()
-                ui.button("Create", on_click=_save)
+    page = WallPage(
+        shell, FilterSet(album_id=found.id), f"Search in {found.name}", head,
+        actions=(Action("Take out", "playlist_remove", take_out),), start=start,
+        nothing=lambda: theme.empty("photo_album", "This album is empty", "Choose some photos anywhere, then press Album."),
+    )

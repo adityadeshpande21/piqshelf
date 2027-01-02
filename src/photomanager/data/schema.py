@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 
 from photomanager.config.constants import SCHEMA_VERSION, SCHEMA_VERSION_KEY
+from photomanager.domain.names import date_from_name
 
 SCHEMA_DDL = """
 -- Photo folders. One library covers all of them, on any number of drives.
@@ -17,6 +18,61 @@ CREATE TABLE IF NOT EXISTS source (
     thumbs_on_mac INTEGER NOT NULL DEFAULT 0,
     added_at      INTEGER NOT NULL
 );
+
+-- Every folder that holds photos, and the folders above it. `rel` is the path inside its
+-- source and ends with a slash, so "everything below" is one range: '2024/' <= rel < '20240'.
+-- The source itself is ''.
+CREATE TABLE IF NOT EXISTS folder (
+    id        INTEGER PRIMARY KEY,
+    source_id INTEGER NOT NULL REFERENCES source(id) ON DELETE CASCADE,
+    rel       TEXT NOT NULL,
+    UNIQUE(source_id, rel)
+);
+
+-- Functions, festivals, trips and outings, worked out from dates, places, folders and tags.
+-- own_title is what the user calls it; title is what the app thought.
+CREATE TABLE IF NOT EXISTS event (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    starts    INTEGER NOT NULL,
+    ends      INTEGER NOT NULL,
+    kind      TEXT NOT NULL,
+    title     TEXT NOT NULL,
+    own_title TEXT,
+    place     TEXT,
+    photos    INTEGER NOT NULL DEFAULT 0,
+    cover_id  INTEGER,
+    hidden    INTEGER NOT NULL DEFAULT 0
+);
+
+-- Stretches of time the user said are one event.
+CREATE TABLE IF NOT EXISTS event_span (
+    id     INTEGER PRIMARY KEY,
+    starts INTEGER NOT NULL,
+    ends   INTEGER NOT NULL
+);
+
+-- What each scan found.
+CREATE TABLE IF NOT EXISTS scan_run (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id   INTEGER NOT NULL REFERENCES source(id) ON DELETE CASCADE,
+    rel         TEXT NOT NULL DEFAULT '',
+    started_at  INTEGER NOT NULL,
+    finished_at INTEGER,
+    state       TEXT NOT NULL DEFAULT 'running',
+    added       INTEGER NOT NULL DEFAULT 0,
+    changed     INTEGER NOT NULL DEFAULT 0,
+    missing     INTEGER NOT NULL DEFAULT 0,
+    failed      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_scan_source ON scan_run(source_id, id DESC);
+
+-- Files that couldn't be read, and why. A file leaves this list once it can be read.
+CREATE TABLE IF NOT EXISTS scan_problem (
+    path      TEXT PRIMARY KEY,
+    source_id INTEGER REFERENCES source(id) ON DELETE CASCADE,
+    reason    TEXT NOT NULL,
+    found_at  INTEGER NOT NULL
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS photo (
     id           INTEGER PRIMARY KEY,
@@ -35,8 +91,7 @@ CREATE TABLE IF NOT EXISTS photo (
     thumb_path   TEXT,
     favorite     INTEGER NOT NULL DEFAULT 0,
     status       TEXT NOT NULL DEFAULT 'pending',
-    indexed_at   INTEGER,
-    embedding    BLOB
+    indexed_at   INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_photo_taken  ON photo(taken_at DESC);
@@ -68,6 +123,23 @@ CREATE TABLE IF NOT EXISTS photo_tag (
     PRIMARY KEY (photo_id, tag_id)
 );
 CREATE INDEX IF NOT EXISTS idx_phototag_tag ON photo_tag(tag_id);
+
+-- What a photo shows, as numbers from the picture model. `seq` grows with every change, so a
+-- copy kept elsewhere knows what it has yet to fetch.
+CREATE TABLE IF NOT EXISTS photo_vector (
+    seq      INTEGER PRIMARY KEY AUTOINCREMENT,
+    photo_id INTEGER NOT NULL UNIQUE REFERENCES photo(id) ON DELETE CASCADE,
+    vector   BLOB NOT NULL
+);
+
+-- Photos that might fit a tag, but not surely enough. The user is asked.
+CREATE TABLE IF NOT EXISTS tag_maybe (
+    tag_id   INTEGER NOT NULL REFERENCES tag(id)   ON DELETE CASCADE,
+    photo_id INTEGER NOT NULL REFERENCES photo(id) ON DELETE CASCADE,
+    score    REAL NOT NULL,
+    PRIMARY KEY (tag_id, photo_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_maybe_photo ON tag_maybe(photo_id);
 
 CREATE TABLE IF NOT EXISTS tag_suppression (
     photo_id INTEGER NOT NULL REFERENCES photo(id) ON DELETE CASCADE,
@@ -189,19 +261,75 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, column_ddl
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {column_ddl}")
 
 
+def stored_version(conn: sqlite3.Connection) -> int:
+    """The version of the app's tables in this file; 0 for a new one."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'app_state'").fetchone():
+        return 0
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (SCHEMA_VERSION_KEY,)).fetchone()
+    return int(row[0]) if row else 1
+
+
 def ensure_schema(conn: sqlite3.Connection) -> None:
+    before = stored_version(conn)
     conn.executescript(SCHEMA_DDL)
     _ensure_column(conn, "photo", "source_id", "INTEGER REFERENCES source(id)")
+    _ensure_column(conn, "photo", "folder_id", "INTEGER REFERENCES folder(id)")
+    _ensure_column(conn, "photo", "event_id", "INTEGER REFERENCES event(id) ON DELETE SET NULL")
     _ensure_column(conn, "photo_copy", "source_id", "INTEGER REFERENCES source(id)")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_photo_source ON photo(source_id)")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_copy_source ON photo_copy(source_id)")
     _ensure_column(conn, "photo", "meta_version", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "photo", "faces_version", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "photo", "tags_version", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "print_album", "border_width_mm", "REAL NOT NULL DEFAULT 0.0")
     _ensure_column(conn, "print_album", "border_color", "TEXT NOT NULL DEFAULT '#FFFFFF'")
+    _ensure_column(conn, "source", "color", "INTEGER")
+    _ensure_column(conn, "source", "auto_check", "INTEGER NOT NULL DEFAULT 1")
+    _ensure_column(conn, "photo_tag", "score", "REAL")
+    _ensure_column(conn, "person", "judged", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "tag", "other_name", "TEXT")
+    _ensure_column(conn, "tag", "grouping", "TEXT")
+    _ensure_column(conn, "tag", "phrases", "TEXT")
+    _ensure_column(conn, "tag", "looked_for", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "tag", "cutoff", "REAL")
+    _ensure_column(conn, "tag", "level", "TEXT")  # what the user chose: 'fewer' or 'more' photos
+    conn.executescript("""
+        CREATE INDEX IF NOT EXISTS idx_photo_source ON photo(source_id);
+        CREATE INDEX IF NOT EXISTS idx_copy_source ON photo_copy(source_id);
+        -- These hold everything the photo wall asks about, so it never has to read whole rows.
+        CREATE INDEX IF NOT EXISTS idx_photo_wall ON photo(status, taken_at, id, source_id, folder_id);
+        CREATE INDEX IF NOT EXISTS idx_photo_folder ON photo(folder_id, status, taken_at, id);
+        CREATE INDEX IF NOT EXISTS idx_photo_event ON photo(event_id, status) WHERE event_id IS NOT NULL;
+        UPDATE source SET color = (id - 1) % 8 WHERE color IS NULL;
+        -- data.folder_repository works out the folder of every photo that has none.
+        CREATE TRIGGER IF NOT EXISTS photo_moved AFTER UPDATE OF path, source_id ON photo
+        WHEN old.path <> new.path OR old.source_id IS NOT new.source_id
+        BEGIN UPDATE photo SET folder_id = NULL WHERE id = new.id; END;
+    """)
+    if 0 < before < 8:
+        _leave_old_tags_behind(conn)
+        _date_from_names(conn)
     conn.execute(
         "INSERT INTO app_state(key, value) VALUES (?, ?) "
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (SCHEMA_VERSION_KEY, str(SCHEMA_VERSION)),
     )
     conn.commit()
+
+
+def _date_from_names(conn: sqlite3.Connection) -> None:
+    """Photos without a date that carry one in their name, as WhatsApp's do."""
+    rows = conn.execute("SELECT id, filename FROM photo WHERE taken_at IS NULL").fetchall()
+    found = [(date_from_name(r["filename"]), r["id"]) for r in rows]
+    conn.executemany(
+        "UPDATE photo SET taken_at = ? WHERE id = ?", [(int(d.timestamp()), i) for d, i in found if d is not None]
+    )
+
+
+def _leave_old_tags_behind(conn: sqlite3.Connection) -> None:
+    """Up to version 7 every photo got Apple's general labels ("structure", "liquid", "people").
+    They go; tags the user typed stay. The numbers of the old search model go too, because
+    the new model can't compare with them."""
+    conn.execute("DELETE FROM photo_tag WHERE source = 'auto'")
+    conn.execute("DELETE FROM tag_suppression")
+    conn.execute("DELETE FROM tag WHERE id NOT IN (SELECT tag_id FROM photo_tag)")
+    if any(r["name"] == "embedding" for r in conn.execute("PRAGMA table_info(photo)")):
+        conn.execute("ALTER TABLE photo DROP COLUMN embedding")

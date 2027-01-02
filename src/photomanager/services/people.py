@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -25,7 +26,6 @@ from photomanager.indexing.face_grouping import asking_limit, closeness
 from photomanager.indexing.face_pipeline import run_face_pass, run_grouping
 from photomanager.search.filters import Page
 from photomanager.system.images import open_upright
-from photomanager.system.job_runner import JobRunner
 
 Job = Callable[[JobProgress, threading.Event], None]
 _PICTURE = 200
@@ -65,6 +65,7 @@ def people_job(settings: Settings, finder: FaceProvider) -> Job:
             progress.current_file = "download"
 
             def _downloaded(done: int, total: int) -> None:
+                pause_event.wait()
                 progress.done, progress.total = done, total
 
             finder.fetch(_downloaded)
@@ -85,22 +86,16 @@ def people_job(settings: Settings, finder: FaceProvider) -> Job:
     return _job
 
 
-def find_people(settings: Settings, finder: FaceProvider, runner: JobRunner) -> bool:
-    """Starts looking for people, and keeps doing so after every later sync."""
-    if not settings.find_people:
-        settings.find_people = True
-        settings.save()
-    if runner.is_running():
-        return False
-    runner.submit(people_job(settings, finder), JobKind.FACES)
-    return True
-
-
 def is_waiting(settings: Settings, repo: PhotoRepository) -> bool:
     """Photos nobody has looked at yet, or faces not sorted yet."""
     return settings.find_people and bool(
         repo.get_app_state(FACES_STALE_KEY) or PeopleRepository(repo._conn).unseen_count()
     )
+
+
+def to_name(conn: sqlite3.Connection) -> int:
+    """How many groups of faces are waiting for a name."""
+    return PeopleRepository(conn).unnamed_count()
 
 
 # ---- naming and correcting ----

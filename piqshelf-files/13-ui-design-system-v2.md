@@ -1,5 +1,7 @@
 # Photo Manager — UI Design System & Styling Guide v2 (for Claude Code)
 
+> Since 0.4.0 the screens are as described in `17-folders-events-and-tags.md`. This page is kept for history.
+
 **Doc:** 13 · **v2 — supersedes v1** · Applies to all `ui/` work, Stage 1 rebuild and Stage 2
 **Status:** Draft — pending review
 **Source of truth:** the approved concept mockup `photo-manager-concept-v2.html` (Autumn Harvest palette · Verdana). When this doc and that mockup disagree, the mockup wins.

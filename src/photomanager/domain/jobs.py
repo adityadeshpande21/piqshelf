@@ -14,3 +14,15 @@ class JobProgress:
     current_file: str | None = None
     eta_seconds: float | None = None
     error_count: int = 0
+    label: str = ""  # what it works on, such as the name of a folder
+
+
+@dataclass(frozen=True)
+class WaitingJob:
+    key: str
+    kind: JobKind
+    label: str
+
+
+class JobStopped(Exception):
+    """The user stopped this job."""

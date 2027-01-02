@@ -26,8 +26,13 @@ class FaceTable:
     vectors: NDArray[np.float32]
 
 
-def _marks(items: Sequence[object]) -> str:
-    return ", ".join("?" * len(items))
+def _overlap(a: sqlite3.Row, b: FoundFace) -> float:
+    """Shared area of two boxes, as a part of the area they cover together."""
+    w = min(a["x"] + a["w"], b.x + b.w) - max(a["x"], b.x)
+    h = min(a["y"] + a["h"], b.y + b.h) - max(a["y"], b.y)
+    if w <= 0 or h <= 0:
+        return 0.0
+    return float(w * h / (a["w"] * a["h"] + b.w * b.h - w * h))
 
 
 class PeopleRepository:
@@ -51,9 +56,17 @@ class PeopleRepository:
         return [(r["id"], r["path"]) for r in rows]
 
     def record(self, results: Iterable[tuple[int, list[FoundFace]]]) -> None:
-        """Replaces whatever was known about the faces in these photos."""
+        """Replaces whatever was known about the faces in these photos. A face found again in
+        the same place keeps its name and the user's corrections."""
         with self._conn:
             for photo_id, faces in results:
+                before = self._conn.execute(
+                    "SELECT id, x, y, w, h, person_id, sure FROM face WHERE photo_id = ?", (photo_id,)
+                ).fetchall()
+                refused = {
+                    r["id"]: [n[0] for n in self._conn.execute("SELECT person_id FROM not_person WHERE face_id = ?", (r["id"],))]
+                    for r in before
+                }
                 self._conn.execute("DELETE FROM face WHERE photo_id = ?", (photo_id,))
                 for f in faces:
                     face_id = self._conn.execute(
@@ -63,6 +76,17 @@ class PeopleRepository:
                     self._conn.execute(
                         "INSERT INTO face_vector(face_id, vector) VALUES (?, ?)", (face_id, f.vector)
                     )
+                    same = next((r for r in before if _overlap(r, f) > 0.5), None)
+                    if same is not None:
+                        before.remove(same)
+                        self._conn.execute(
+                            "UPDATE face SET person_id = ?, sure = ? WHERE id = ?",
+                            (same["person_id"], same["sure"], face_id),
+                        )
+                        self._conn.executemany(
+                            "INSERT INTO not_person(face_id, person_id) VALUES (?, ?)",
+                            [(face_id, p) for p in refused[same["id"]]],
+                        )
                 self._conn.execute(
                     "UPDATE photo SET faces_version = ? WHERE id = ?", (FACES_VERSION, photo_id)
                 )
@@ -277,6 +301,22 @@ class PeopleRepository:
     def set_hidden(self, person_id: int, hidden: bool) -> None:
         self._conn.execute("UPDATE person SET hidden = ? WHERE id = ?", (int(hidden), person_id))
         self._conn.commit()
+
+    def set_aside_who_is_nobody(self, tags: Sequence[str]) -> int:
+        """Groups of "faces" that are really dogs, or drawings on greeting cards: most of their
+        photos have one of these tags. Each group is judged once, so one the user brings back
+        stays."""
+        marks = ", ".join("?" * len(tags))
+        with self._conn:
+            found = self._conn.execute(
+                "UPDATE person SET hidden = 1 WHERE name IS NULL AND hidden = 0 AND judged = 0 AND id IN ("
+                "SELECT f.person_id FROM face f LEFT JOIN (SELECT DISTINCT pt.photo_id FROM photo_tag pt "
+                f"JOIN tag t ON t.id = pt.tag_id WHERE t.name IN ({marks})) x ON x.photo_id = f.photo_id "
+                "WHERE f.person_id IS NOT NULL GROUP BY f.person_id HAVING COUNT(x.photo_id) > 0.6 * COUNT(*))",
+                list(tags),
+            ).rowcount
+            self._conn.execute("UPDATE person SET judged = 1 WHERE judged = 0")
+        return found
 
     def assign(self, face_id: int, person_id: int) -> None:
         """The user says this face is this person."""

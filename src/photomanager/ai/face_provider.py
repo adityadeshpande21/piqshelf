@@ -6,7 +6,6 @@ small open models instead: YuNet (MIT) finds faces, SFace (Apache 2.0) describes
 
 from __future__ import annotations
 
-import hashlib
 import os
 import threading
 from collections.abc import Callable
@@ -16,30 +15,31 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from photomanager.ai.download import ModelFile, fetch
 from photomanager.domain.faces import FoundFace
 
 SIDE = 1024
 _HOST = "https://huggingface.co/opencv"
-MODELS = {
-    "yunet.onnx": (
+MODELS = (
+    ModelFile(
+        "yunet.onnx",
         f"{_HOST}/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/"
         "face_detection_yunet_2023mar.onnx",
+        232_589,
         "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
     ),
-    "sface.onnx": (
+    ModelFile(
+        "sface.onnx",
         f"{_HOST}/face_recognition_sface/resolve/3d7082438a6e4551e840c9b2bb60b71e8da4b524/"
         "face_recognition_sface_2021dec.onnx",
+        38_696_353,
         "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
     ),
-}
+)
 # Where the eyes, nose and mouth corners belong in the 112 x 112 picture SFace expects.
 _PLACES = np.array(
     [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]]
 )
-
-
-class FaceModelError(Exception):
-    pass
 
 
 class FaceFinder:
@@ -51,40 +51,11 @@ class FaceFinder:
         self._local = threading.local()
 
     def is_ready(self) -> bool:
-        return all((self._dir / name).is_file() for name in MODELS)
+        return all((self._dir / m.name).is_file() for m in MODELS)
 
     def fetch(self, on_progress: Callable[[int, int], None] = lambda *_: None) -> None:
         """Downloads the two models once (39 MB). Nothing else ever uses the network."""
-        import httpx
-
-        self._dir.mkdir(parents=True, exist_ok=True)
-        done, total = 0, 38_928_942
-        for name, (url, checksum) in MODELS.items():
-            target = self._dir / name
-            if target.is_file():
-                continue
-            part = target.with_suffix(".part")
-            digest = hashlib.sha256()
-            try:
-                with (
-                    httpx.stream("GET", url, follow_redirects=True, timeout=30) as response,
-                    part.open("wb") as out,
-                ):
-                    response.raise_for_status()
-                    for block in response.iter_bytes(1 << 18):
-                        out.write(block)
-                        digest.update(block)
-                        done += len(block)
-                        on_progress(done, total)
-            except httpx.HTTPError as exc:
-                part.unlink(missing_ok=True)
-                raise FaceModelError(
-                    "The face models couldn't be downloaded. Check your internet connection and try again."
-                ) from exc
-            if digest.hexdigest() != checksum:
-                part.unlink(missing_ok=True)
-                raise FaceModelError("The downloaded face model was damaged. Please try again.")
-            part.replace(target)
+        fetch(MODELS, self._dir, on_progress, "The face models")
 
     def _tools(self) -> tuple[Any, Any]:
         tools = getattr(self._local, "tools", None)

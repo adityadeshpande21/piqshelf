@@ -1,8 +1,6 @@
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-
-import pytest
 
 from photomanager.data.connection import get_write_connection
 from photomanager.data.photo_repository import FilterSet, Page, PhotoRepository
@@ -27,7 +25,7 @@ def make_photo(path: Path, content_hash: str = "abc123") -> Photo:
         mtime=1700000000,
         filesize=1024,
         status=PhotoStatus.INDEXED,
-        taken_at=datetime(2023, 6, 15, 12, 0, tzinfo=timezone.utc),
+        taken_at=datetime(2023, 6, 15, 12, 0, tzinfo=UTC),
     )
 
 

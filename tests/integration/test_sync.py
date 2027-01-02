@@ -3,15 +3,16 @@ import shutil
 import threading
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image
 
-from photomanager.ai.null_provider import NullTagger
 from photomanager.config.settings import Settings
 from photomanager.data.connection import get_write_connection
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.data.schema import ensure_schema
 from photomanager.data.tag_repository import TagRepository
+from photomanager.data.vector_repository import VectorRepository
 from photomanager.domain.enums import PhotoStatus, TagSource
 from photomanager.domain.jobs import JobKind, JobProgress, JobState
 from photomanager.indexing.pipeline import process_file
@@ -49,18 +50,16 @@ def repo(write_conn) -> PhotoRepository:
 
 
 def _do_sync(root, repo, settings):
-    tagger = NullTagger()
-    progress = JobProgress(kind=JobKind.SYNC, state=JobState.RUNNING)
+    progress = JobProgress(kind=JobKind.SCAN, state=JobState.RUNNING)
     pause = threading.Event()
     pause.set()
-    run_sync(root, repo, tagger, settings, progress, pause)
+    run_sync(root, repo, settings, progress, pause)
 
 
 def _initial_index(photo_library, repo, settings):
     """Index all fixture photos using the caller's repo/connection."""
-    tagger = NullTagger()
     for path in photo_library.glob("*.jpg"):
-        process_file(path, repo, tagger, settings, repo._conn)
+        process_file(path, repo, settings)
 
 
 def test_sync_detects_new_file(photo_library: Path, repo: PhotoRepository, settings: Settings, write_conn) -> None:
@@ -140,7 +139,11 @@ def _mark(repo: PhotoRepository, photo_id: int) -> None:
     repo.set_favorite(photo_id, True)
     tags = TagRepository(repo._conn)
     tags.add(photo_id, tags.get_or_create("keep").id, TagSource.MANUAL)
-    repo._conn.execute("UPDATE photo SET embedding = x'00' WHERE id = ?", (photo_id,))
+    VectorRepository(repo._conn).save([photo_id], np.ones((1, 768), np.float32))
+
+
+def _described(repo: PhotoRepository) -> int:
+    return int(repo._conn.execute("SELECT COUNT(*) FROM photo_vector").fetchone()[0])
 
 
 def _is_marked(repo: PhotoRepository, photo_id: int) -> bool:
@@ -165,7 +168,7 @@ def test_edited_photo_keeps_its_tags(tmp_path: Path, repo: PhotoRepository, sett
     assert after is not None
     assert after.id == before.id and after.content_hash != before.content_hash
     assert _is_marked(repo, after.id)
-    assert after.embedding is None  # the picture changed, so it is described again
+    assert _described(repo) == 0  # the picture changed, so it is described again
     assert repo._conn.execute("SELECT COUNT(*) FROM photo WHERE filename='edit.jpg'").fetchone()[0] == 1
 
 
@@ -252,7 +255,7 @@ def test_photos_from_an_older_version_are_read_again(
     assert repo.outdated_count() == 0
     now = repo.get(photo.id)
     assert now is not None and (now.width, now.height) == (1200, 800) and _is_marked(repo, photo.id)
-    assert now.embedding is not None  # same picture: no need to describe it again
+    assert _described(repo) == 1  # same picture: no need to describe it again
     with Image.open(now.thumb_path) as thumb:  # type: ignore[arg-type]
         assert thumb.size == (512, 341)
 

@@ -8,12 +8,17 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+from photomanager.config.constants import SCHEMA_VERSION
 from photomanager.config.settings import Settings
 from photomanager.data.connection import get_read_connection, get_write_connection
+from photomanager.data.folder_repository import FolderRepository
 from photomanager.data.legacy_import import legacy_index
-from photomanager.data.schema import ensure_schema
+from photomanager.data.photo_repository import PhotoRepository
+from photomanager.data.scan_repository import ScanRepository
+from photomanager.data.schema import ensure_schema, stored_version
 from photomanager.data.source_repository import SourceRepository
-from photomanager.domain.entities import Source
+from photomanager.domain.entities import ScanProblem, ScanRun, Source
+from photomanager.services.tags import fill_catalog
 from photomanager.system.source_monitor import SourceMonitor, volume_of
 
 _BACKUPS, _DAY = 2, 24 * 3600
@@ -25,7 +30,11 @@ def open_library(settings: Settings) -> None:
     settings.app_data_dir.mkdir(parents=True, exist_ok=True)
     settings.prints_dir.mkdir(parents=True, exist_ok=True)
     with closing(get_write_connection(settings.db_path)) as conn:
+        if 0 < stored_version(conn) < SCHEMA_VERSION:
+            _keep_copy(conn, settings, f"before-version-{SCHEMA_VERSION}.db")
         ensure_schema(conn)
+        fill_catalog(conn)
+        FolderRepository(conn).file_photos()
         sources = SourceRepository(conn)
         if settings.legacy_source is not None and not sources.all():
             folder = settings.legacy_source
@@ -79,6 +88,54 @@ def list_folders(settings: Settings) -> list[tuple[Source, int]]:
         return [(s, counts.get(s.id, 0)) for s in sources.all()]
 
 
+def scan_state(source: Source, rel: str, settings: Settings) -> tuple[ScanRun | None, int]:
+    """(the last scan of this folder, files in it that couldn't be read)"""
+    with closing(get_read_connection(settings.db_path)) as conn:
+        scans = ScanRepository(conn)
+        return scans.last(source.id, rel), scans.problem_count(source.id, _inside(source, rel))
+
+
+def problems(source: Source, rel: str, settings: Settings) -> list[ScanProblem]:
+    with closing(get_read_connection(settings.db_path)) as conn:
+        return ScanRepository(conn).problems(source.id, _inside(source, rel))
+
+
+def _inside(source: Source, rel: str) -> str:
+    return f"{str(source.path).rstrip('/')}/{rel}"
+
+
+def recent_scans(settings: Settings, limit: int = 12) -> list[ScanRun]:
+    with closing(get_read_connection(settings.db_path)) as conn:
+        return ScanRepository(conn).recent(limit)
+
+
+def locate_photo(photo_id: int, settings: Settings) -> tuple[Source, str] | None:
+    """The source and folder a photo is in."""
+    with closing(get_read_connection(settings.db_path)) as conn:
+        photo = PhotoRepository(conn).get(photo_id)
+        source = SourceRepository(conn).get(photo.source_id) if photo and photo.source_id else None
+    if photo is None or source is None:
+        return None
+    try:
+        rel = photo.path.parent.relative_to(source.path).as_posix()
+    except ValueError:
+        return source, ""
+    return source, "" if rel == "." else f"{rel}/"
+
+
+def rename_folder(source_id: int, label: str, settings: Settings) -> None:
+    """Only the name shown in the app."""
+    label = " ".join(label.split())
+    if label:
+        with closing(get_write_connection(settings.db_path)) as conn:
+            SourceRepository(conn).rename(source_id, label)
+
+
+def set_auto_check(source_id: int, on: bool, settings: Settings) -> None:
+    with closing(get_write_connection(settings.db_path)) as conn:
+        SourceRepository(conn).set_auto_check(source_id, on)
+
+
 def remove_folder(source_id: int, settings: Settings) -> None:
     with closing(get_write_connection(settings.db_path)) as conn:
         SourceRepository(conn).remove(source_id)
@@ -120,13 +177,21 @@ def back_up(settings: Settings) -> Path | None:
     existing = sorted(folder.glob("library-*.db"))
     if existing and time.time() - existing[-1].stat().st_mtime < _DAY:
         return None
-    target = folder / f"library-{time.strftime('%Y-%m-%d')}.db"
+    with closing(get_read_connection(settings.db_path)) as conn:
+        target = _keep_copy(conn, settings, f"library-{time.strftime('%Y-%m-%d')}.db")
+    for old in sorted(folder.glob("library-*.db"))[:-_BACKUPS]:
+        old.unlink(missing_ok=True)
+    return target
+
+
+def _keep_copy(conn: sqlite3.Connection, settings: Settings, name: str) -> Path:
+    folder = settings.app_data_dir / "Backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / name
     part = target.with_suffix(".part")
     part.unlink(missing_ok=True)
-    with closing(get_read_connection(settings.db_path)) as conn, closing(sqlite3.connect(part)) as out:
+    with closing(sqlite3.connect(part)) as out:
         conn.backup(out)
         out.execute("PRAGMA journal_mode = DELETE")  # one file, easy to copy back
     part.replace(target)
-    for old in sorted(folder.glob("library-*.db"))[:-_BACKUPS]:
-        old.unlink(missing_ok=True)
     return target
