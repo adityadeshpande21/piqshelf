@@ -5,8 +5,8 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from photomanager.config.constants import META_VERSION
-from photomanager.domain.entities import Photo
+from photomanager.config.constants import META_VERSION, RAW_EXTENSIONS
+from photomanager.domain.entities import ExifData, Photo
 from photomanager.domain.enums import PhotoStatus
 from photomanager.search.filters import FilterSet, Page
 from photomanager.search.query_builder import here
@@ -207,6 +207,25 @@ class PhotoRepository:
             (str(path), photo_id, mtime, filesize, source_id),
         )
         self._conn.commit()
+
+    def other_format_of(self, path: Path, exif: ExifData) -> Photo | None:
+        """The same shot, saved by the camera as RAW as well as JPEG: same name, same second,
+        same camera, in any folder. A name alone won't do, as cameras and phones both begin
+        with IMG_0001."""
+        if exif.taken_at is None:
+            return None
+        raw = path.suffix.lower() in RAW_EXTENSIONS
+        for row in self._conn.execute(
+            "SELECT * FROM photo WHERE taken_at = ? AND status = 'indexed'", (int(exif.taken_at.timestamp()),)
+        ):
+            other = Path(row["path"])
+            if (
+                other.stem.casefold() == path.stem.casefold()
+                and (other.suffix.lower() in RAW_EXTENSIONS) != raw
+                and (not exif.camera or not row["camera"] or exif.camera == row["camera"])
+            ):
+                return _row_to_photo(row)
+        return None
 
     def copy_at(self, path: Path) -> tuple[int, int, int] | None:
         """(photo_id, mtime, filesize) if this path is a known extra copy."""

@@ -5,6 +5,8 @@ from pathlib import Path
 
 from PIL import Image, ImageCms, ImageOps
 
+from photomanager.system.raw import is_raw, open_raw
+
 try:
     from pillow_heif import register_heif_opener
 
@@ -29,9 +31,10 @@ def open_upright(path: Path, at_least: int | None = None) -> Image.Image:
     Phones held upright store the picture sideways plus a note saying how to turn it.
     Everything that looks at pixels (thumbnails, prints, face finding, shared copies)
     must go through here. `at_least` lets JPEG skip most of the decoding work when only
-    that many pixels on the short side are needed.
+    that many pixels on the short side are needed, and lets a camera RAW file answer with the
+    JPEG inside it.
     """
-    with Image.open(path) as raw:
+    with open_raw(path, at_least) if is_raw(path) else Image.open(path) as raw:
         if at_least:
             raw.draft("RGB", (at_least, at_least))
         icc = raw.info.get("icc_profile")

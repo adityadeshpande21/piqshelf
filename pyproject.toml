@@ -1,6 +1,6 @@
 [project]
 name = "piqshelf"
-version = "0.4.0"
+version = "0.4.1"
 description = "Local-first photo management for macOS"
 requires-python = ">=3.14"
 dependencies = [
@@ -16,6 +16,7 @@ dependencies = [
     "pyobjc-framework-Cocoa>=10.0; sys_platform == 'darwin'",
     "onnxruntime>=1.24",
     "tokenizers>=0.21",
+    "rawpy>=0.26",
 ]
 
 [project.scripts]

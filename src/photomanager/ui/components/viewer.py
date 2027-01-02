@@ -117,6 +117,8 @@ def open_viewer(
                     size = f"{photo.width:,} × {photo.height:,}, " if photo.width and photo.height else ""
                     ui.label(photo.filename).classes("pm-caption pm-wrap")
                     ui.label(f"{size}{photo.filesize / 1e6:.1f} MB").classes("pm-caption")
+                    for raw in photo_svc.raw_files_of(photo, ctx.read_repo()):
+                        ui.label(f"Its RAW file {raw.name} is kept too").classes("pm-caption pm-wrap")
             if photo.camera:
                 with _fact("photo_camera"):
                     ui.label(photo.camera).classes("pm-wrap")

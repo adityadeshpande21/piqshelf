@@ -11,6 +11,7 @@ Local-first photo manager for macOS. Index, browse, tag, and organize your photo
 - **Tags** festivals, family functions, trips, food and paperwork by itself, from a list made for Indian families, in English and Marathi
 - **One search box** for people, places, tags, years, folders and events, and for what a photo shows ("children at the beach", "समुद्रावर खेळणारी मुले")
 - **Browses** a million photos by month, never cropped
+- **Opens** JPEG, HEIC, PNG, TIFF, WebP and camera RAW files: CR3, CR2, NEF, ARW, DNG, RAF, RW2, ORF and more. A RAW file and the JPEG of the same shot are one photo
 - **Albums and prints** — deleting an album never touches the photos
 - **Knows your drives** — unplug one and its photos wait; people, names and albums stay
 
@@ -104,7 +105,7 @@ uv run lint-imports
 
 ## Credits
 
-Face finding: YuNet (MIT). Face comparison: SFace (Apache 2.0). Recognising young children: learned from FairFace (CC BY 4.0). Tags and search: SigLIP 2 by Google (Apache 2.0), in the ONNX version of onnx-community. Typeface: Mukta by Ek Type (SIL Open Font Licence). Festival dates: the "holidays" project (MIT).
+Face finding: YuNet (MIT). Face comparison: SFace (Apache 2.0). Recognising young children: learned from FairFace (CC BY 4.0). Tags and search: SigLIP 2 by Google (Apache 2.0), in the ONNX version of onnx-community. RAW files: LibRaw (LGPL 2.1) through rawpy (MIT). Typeface: Mukta by Ek Type (SIL Open Font Licence). Festival dates: the "holidays" project (MIT).
 
 ## Architecture
 
@@ -114,7 +115,7 @@ ui ──> services ──> { indexing, search, ai, system, data } ──> domai
 
 The `services` layer is the only surface the UI touches. `config` and `domain` are importable by all. The constraint is enforced by `import-linter` on every test run.
 
-The library lives on the Mac; only thumbnails are kept beside the photos. See `piqshelf-files/16-central-library.md`, and `17-folders-events-and-tags.md` for folders, events, tags and the screens.
+The library lives on the Mac; only thumbnails are kept beside the photos. See `piqshelf-files/16-central-library.md`, and `17-folders-events-and-tags.md` for folders, events, tags and the screens, and `18-camera-raw-files.md` for RAW files.
 
 ## Project status
 
