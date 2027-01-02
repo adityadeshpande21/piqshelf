@@ -23,6 +23,7 @@ class Photo:
     camera: str | None = None
     width: int | None = None
     height: int | None = None
+    meta_version: int = 0
     thumb_path: str | None = None
     favorite: bool = False
     indexed_at: datetime | None = None
@@ -81,6 +82,7 @@ class Placement:
 
 @dataclass
 class ExifData:
+    orientation: int = 1
     taken_at: datetime | None = None
     latitude: float | None = None
     longitude: float | None = None

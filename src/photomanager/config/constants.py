@@ -1,4 +1,8 @@
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+
+# What was read from a photo, and how. Photos stored by an older version are read again
+# once, keeping their tags, albums and favorites. 1: upright thumbnails, HEIC details.
+META_VERSION = 1
 
 SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({
     ".jpg", ".jpeg", ".png", ".heic", ".heif", ".tif", ".tiff", ".webp",

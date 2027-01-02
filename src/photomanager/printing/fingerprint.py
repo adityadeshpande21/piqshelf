@@ -4,6 +4,10 @@ import hashlib
 
 from photomanager.domain.entities import Placement, PrintAlbum, PrintPage
 
+# Bump when the renderer itself changes what a page looks like, so that PDFs made by
+# an older version are rendered again. 2: photos are turned the right way up.
+RENDERER_VERSION = 2
+
 
 def compute(
     print_album: PrintAlbum,
@@ -14,6 +18,7 @@ def compute(
     against print_album.render_fingerprint decides whether a re-render is
     needed at all (US-9.1's "unchanged since last render" skip path)."""
     parts: list[str] = [
+        f"renderer:{RENDERER_VERSION}",
         print_album.paper_size,
         "1" if print_album.cut_guides else "0",
         str(print_album.border_width_mm),

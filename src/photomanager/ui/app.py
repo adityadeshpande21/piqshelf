@@ -175,6 +175,10 @@ def main() -> None:
             svc.start_indexing(ctx.settings, repo, ctx.tagger, ctx.runner)
             show_grid()
 
+        def resume_and_show_grid() -> None:
+            svc.resume_pending(ctx.settings, ctx.write_repo(), ctx.tagger, ctx.runner)
+            show_grid()
+
         if ctx.settings.source_path is None:
             show_onboarding()
         elif not svc.source_connected(ctx.settings):
@@ -182,18 +186,29 @@ def main() -> None:
         elif not svc.index_exists(ctx.settings):
             rebuild_index_and_show_grid()
         else:
-            show_grid()
+            resume_and_show_grid()
 
         def on_reconnected() -> None:
             if svc.index_exists(ctx.settings):
-                show_grid()
+                resume_and_show_grid()
             else:
                 rebuild_index_and_show_grid()
 
-        ctx.monitor.watch(
-            on_lost=lambda: ui.run_sync(show_reconnect),
-            on_back=lambda: ui.run_sync(on_reconnected),
-        )
+        was_connected = [ctx.monitor.is_connected()]
+
+        def check_source() -> None:
+            """Runs on the UI's own timer (not a thread) so it may redraw the page."""
+            if ctx.settings.source_path is None:
+                return
+            connected = ctx.monitor.is_connected()
+            if connected != was_connected[0]:
+                was_connected[0] = connected
+                if connected:
+                    on_reconnected()
+                else:
+                    show_reconnect()
+
+        ui.timer(2.0, check_source)
 
     ui.run(
         native=True,

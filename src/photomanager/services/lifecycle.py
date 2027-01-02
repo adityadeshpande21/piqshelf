@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -13,11 +12,9 @@ from photomanager.data.connection import get_write_connection
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.data.schema import ensure_schema
 from photomanager.data.tag_repository import TagRepository
-from photomanager.domain.enums import JobKind, PhotoStatus
+from photomanager.domain.enums import JobKind
 from photomanager.domain.jobs import JobProgress
 from photomanager.indexing.embed_pipeline import run_embedding_pass
-from photomanager.indexing.pipeline import process_file
-from photomanager.indexing.scanner import scan_tree
 from photomanager.indexing.sync import run_sync
 from photomanager.system.job_runner import JobRunner
 
@@ -77,70 +74,24 @@ def index_exists(settings: Settings) -> bool:
 
 
 def start_indexing(
-    settings: Settings,
-    repo: PhotoRepository,
-    tagger: TaggerProvider,
-    runner: JobRunner,
-    write_conn_factory: type | None = None,
+    settings: Settings, repo: PhotoRepository, tagger: TaggerProvider, runner: JobRunner
 ) -> None:
+    """The first scan of a folder. Choosing a folder that was scanned before only picks up
+    what changed."""
+    _submit_sync(settings, tagger, runner, JobKind.SCAN)
+
+
+def resume_pending(
+    settings: Settings, repo: PhotoRepository, tagger: TaggerProvider, runner: JobRunner
+) -> bool:
+    """Called at launch: finishes a scan that was interrupted, and reads photos again that
+    an older version of the app read incompletely."""
     if runner.is_running():
-        return
-
-    def _scan_job(progress: JobProgress, pause_event: threading.Event) -> None:
-        assert settings.source_path is not None
-        root = settings.source_path
-
-        # Collect all files first for a total count
-        all_files = list(scan_tree(root))
-        progress.total = len(all_files)
-
-        # Resume from cursor if set
-        cursor = repo.get_app_state(SCAN_CURSOR_KEY)
-        cursor_path = Path(cursor) if cursor else None
-
-        skip = cursor_path is not None
-        start_time = time.monotonic()
-
-        write_conn = get_write_connection(settings.db_path)
-        repo_w = PhotoRepository(write_conn)
-        tag_repo_w = TagRepository(write_conn)
-
-        try:
-            for i, file_path in enumerate(all_files):
-                # Wait while paused
-                pause_event.wait()
-
-                if skip:
-                    if str(file_path) == str(cursor_path):
-                        skip = False
-                    continue
-
-                progress.current_file = file_path.name
-                try:
-                    process_file(file_path, repo_w, tagger, settings, write_conn, tag_repo_w)
-                except Exception:
-                    progress.error_count += 1
-                    repo_w.set_status(
-                        (repo_w.by_path(file_path) or type("_", (), {"id": -1})()).id,  # type: ignore[attr-defined]
-                        PhotoStatus.ERROR,
-                    )
-
-                progress.done = i + 1
-                repo_w.set_app_state(SCAN_CURSOR_KEY, str(file_path))
-
-                elapsed = time.monotonic() - start_time
-                if progress.done > 0:
-                    progress.eta_seconds = (
-                        elapsed / progress.done * (progress.total - progress.done)
-                    )
-
-        finally:
-            write_conn.close()
-            # Clear cursor on full completion
-            if progress.done == progress.total:
-                repo.set_app_state(SCAN_CURSOR_KEY, "")
-
-    runner.submit(_scan_job, JobKind.SCAN)
+        return False
+    if not repo.get_app_state(SCAN_CURSOR_KEY) and not repo.outdated_count():
+        return False
+    _submit_sync(settings, tagger, runner, JobKind.SYNC)
+    return True
 
 
 def pause_indexing(runner: JobRunner) -> None:
@@ -152,33 +103,35 @@ def resume_indexing(runner: JobRunner) -> None:
 
 
 def sync_now(
-    settings: Settings,
-    repo: PhotoRepository,
-    tagger: TaggerProvider,
-    runner: JobRunner,
+    settings: Settings, repo: PhotoRepository, tagger: TaggerProvider, runner: JobRunner
+) -> None:
+    _submit_sync(settings, tagger, runner, JobKind.SYNC)
+
+
+def _submit_sync(
+    settings: Settings, tagger: TaggerProvider, runner: JobRunner, kind: JobKind
 ) -> None:
     if runner.is_running():
         return
     assert settings.source_path is not None
+    root = settings.source_path
 
     def _sync_job(progress: JobProgress, pause_event: threading.Event) -> None:
         write_conn = get_write_connection(settings.db_path)
-        repo_w = PhotoRepository(write_conn)
-        tag_repo_w = TagRepository(write_conn)
         try:
             run_sync(
-                settings.source_path,  # type: ignore[arg-type]
-                repo_w,
+                root,
+                PhotoRepository(write_conn),
                 tagger,
                 settings,
                 progress,
                 pause_event,
-                tag_repo_w,
+                TagRepository(write_conn),
             )
         finally:
             write_conn.close()
 
-    runner.submit(_sync_job, JobKind.SYNC)
+    runner.submit(_sync_job, kind)
 
 
 def job_status(runner: JobRunner) -> JobProgress:

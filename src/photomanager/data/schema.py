@@ -31,6 +31,16 @@ CREATE INDEX IF NOT EXISTS idx_photo_place  ON photo(place);
 CREATE INDEX IF NOT EXISTS idx_photo_camera ON photo(camera);
 CREATE INDEX IF NOT EXISTS idx_photo_status ON photo(status);
 CREATE INDEX IF NOT EXISTS idx_photo_hash   ON photo(content_hash);
+CREATE INDEX IF NOT EXISTS idx_photo_path   ON photo(path);
+
+-- Further files with exactly the same contents as a photo.
+CREATE TABLE IF NOT EXISTS photo_copy (
+    path     TEXT PRIMARY KEY,
+    photo_id INTEGER NOT NULL REFERENCES photo(id) ON DELETE CASCADE,
+    mtime    INTEGER NOT NULL,
+    filesize INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_copy_photo ON photo_copy(photo_id);
 
 CREATE TABLE IF NOT EXISTS tag (
     id         INTEGER PRIMARY KEY,
@@ -120,6 +130,7 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, column_ddl
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_DDL)
+    _ensure_column(conn, "photo", "meta_version", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "print_album", "border_width_mm", "REAL NOT NULL DEFAULT 0.0")
     _ensure_column(conn, "print_album", "border_color", "TEXT NOT NULL DEFAULT '#FFFFFF'")
     conn.execute(

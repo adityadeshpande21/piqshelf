@@ -14,12 +14,7 @@ from photomanager.domain.entities import Photo, Placement, PrintAlbum, PrintPage
 from photomanager.domain.enums import FitMode
 from photomanager.domain.jobs import JobProgress
 from photomanager.printing.templates import PAPER_SIZES_MM, SlotRect, get_template
-
-try:
-    from pillow_heif import register_heif_opener
-    register_heif_opener()
-except ImportError:
-    pass
+from photomanager.system.images import open_upright
 
 # Matches the --pm-paper design token (#FDFBF4) -- fit-with-border renders an
 # honest paper-colored letterbox rather than a fake/placeholder color.
@@ -58,8 +53,7 @@ def _inset_slot(slot: SlotRect, border_mm: float) -> SlotRect:
 def _compose_slot_image(photo_path: Path, placement: Placement, slot: SlotRect) -> Image.Image:
     px_w, px_h = _slot_px_size(slot)
 
-    with Image.open(photo_path) as raw:
-        img = raw.convert("RGB")
+    img = open_upright(photo_path)
 
     if placement.rotation:
         img = img.rotate(-placement.rotation, expand=True)

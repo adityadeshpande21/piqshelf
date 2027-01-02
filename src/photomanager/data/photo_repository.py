@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from photomanager.config.constants import META_VERSION
 from photomanager.domain.entities import Photo
 from photomanager.domain.enums import PhotoStatus
 from photomanager.search.filters import FilterSet, Page
@@ -29,6 +31,7 @@ def _row_to_photo(row: sqlite3.Row) -> Photo:
         camera=row["camera"],
         width=row["width"],
         height=row["height"],
+        meta_version=row["meta_version"],
         thumb_path=row["thumb_path"],
         favorite=bool(row["favorite"]),
         indexed_at=datetime.fromtimestamp(row["indexed_at"], tz=UTC)
@@ -87,8 +90,8 @@ class PhotoRepository:
             INSERT INTO photo (
                 content_hash, path, filename, mtime, filesize,
                 taken_at, latitude, longitude, place, camera,
-                width, height, thumb_path, favorite, status, indexed_at, embedding
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                width, height, thumb_path, favorite, status, indexed_at, embedding, meta_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(content_hash) DO UPDATE SET
                 path=excluded.path,
                 filename=excluded.filename,
@@ -102,10 +105,11 @@ class PhotoRepository:
                 width=excluded.width,
                 height=excluded.height,
                 thumb_path=excluded.thumb_path,
-                favorite=excluded.favorite,
+                favorite=MAX(photo.favorite, excluded.favorite),
                 status=excluded.status,
                 indexed_at=excluded.indexed_at,
-                embedding=excluded.embedding
+                embedding=excluded.embedding,
+                meta_version=excluded.meta_version
             """,
             (
                 photo.content_hash,
@@ -125,6 +129,7 @@ class PhotoRepository:
                 photo.status.value,
                 indexed_ts,
                 photo.embedding,
+                photo.meta_version,
             ),
         )
         self._conn.commit()
@@ -132,11 +137,79 @@ class PhotoRepository:
             "SELECT id FROM photo WHERE content_hash = ?", (photo.content_hash,)
         ).fetchone()["id"]
 
-    def update_path(self, photo_id: int, path: Path) -> None:
+    def update_path(
+        self, photo_id: int, path: Path, mtime: int | None = None, filesize: int | None = None
+    ) -> None:
+        """The same photo is now at another path. A photo that had gone missing is back."""
         self._conn.execute(
-            "UPDATE photo SET path = ?, filename = ? WHERE id = ?",
-            (str(path), path.name, photo_id),
+            "UPDATE photo SET path = ?, filename = ?, mtime = COALESCE(?, mtime), "
+            "filesize = COALESCE(?, filesize), "
+            "status = CASE WHEN status = 'missing' THEN 'indexed' ELSE status END WHERE id = ?",
+            (str(path), path.name, mtime, filesize, photo_id),
         )
+        self._conn.execute("DELETE FROM photo_copy WHERE path = ?", (str(path),))
+        self._conn.commit()
+
+    def rewrite(self, photo_id: int, photo: Photo) -> None:
+        """Replaces everything read from the file, and nothing the user added: the photo
+        keeps its id, and so its tags, albums, favorite and prints. The search embedding
+        is dropped only if the contents changed."""
+        self._conn.execute(
+            """
+            UPDATE photo SET
+                embedding = CASE WHEN content_hash = ? THEN embedding ELSE NULL END,
+                content_hash = ?, path = ?, filename = ?, mtime = ?, filesize = ?,
+                taken_at = ?, latitude = ?, longitude = ?, place = ?, camera = ?,
+                width = ?, height = ?, thumb_path = ?, status = ?, indexed_at = ?, meta_version = ?
+            WHERE id = ?
+            """,
+            (
+                photo.content_hash, photo.content_hash, str(photo.path), photo.filename,
+                photo.mtime, photo.filesize,
+                int(photo.taken_at.timestamp()) if photo.taken_at is not None else None,
+                photo.latitude, photo.longitude, photo.place, photo.camera,
+                photo.width, photo.height, photo.thumb_path, photo.status.value,
+                int(photo.indexed_at.timestamp()) if photo.indexed_at is not None else None,
+                photo.meta_version, photo_id,
+            ),
+        )
+        self._conn.commit()
+
+    def outdated_count(self) -> int:
+        """Photos read by an older version of the app (see META_VERSION)."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) FROM photo WHERE status = 'indexed' AND meta_version < ?",
+            (META_VERSION,),
+        ).fetchone()
+        return int(row[0])
+
+    # ---- exact copies of a photo ----
+
+    def add_copy(self, photo_id: int, path: Path, mtime: int, filesize: int) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO photo_copy(path, photo_id, mtime, filesize) VALUES (?, ?, ?, ?)",
+            (str(path), photo_id, mtime, filesize),
+        )
+        self._conn.commit()
+
+    def copy_at(self, path: Path) -> tuple[int, int, int] | None:
+        """(photo_id, mtime, filesize) if this path is a known extra copy."""
+        row = self._conn.execute(
+            "SELECT photo_id, mtime, filesize FROM photo_copy WHERE path = ?", (str(path),)
+        ).fetchone()
+        return (row["photo_id"], row["mtime"], row["filesize"]) if row else None
+
+    def copies_of(self, photo_id: int) -> list[Path]:
+        rows = self._conn.execute(
+            "SELECT path FROM photo_copy WHERE photo_id = ? ORDER BY path", (photo_id,)
+        ).fetchall()
+        return [Path(r["path"]) for r in rows]
+
+    def all_copy_paths(self) -> list[str]:
+        return [r["path"] for r in self._conn.execute("SELECT path FROM photo_copy").fetchall()]
+
+    def remove_copy(self, path: str) -> None:
+        self._conn.execute("DELETE FROM photo_copy WHERE path = ?", (path,))
         self._conn.commit()
 
     def set_status(self, photo_id: int, status: PhotoStatus) -> None:
@@ -165,15 +238,16 @@ class PhotoRepository:
         return {r["path"]: (r["mtime"], r["filesize"]) for r in rows}
 
     def duplicates(self) -> list[list[Photo]]:
-        hashes = self._conn.execute(
-            "SELECT content_hash FROM photo GROUP BY content_hash HAVING COUNT(*) > 1"
+        """Files with identical contents, one list per photo, the indexed file first."""
+        rows = self._conn.execute(
+            "SELECT * FROM photo WHERE status = 'indexed' "
+            "AND id IN (SELECT photo_id FROM photo_copy) ORDER BY path"
         ).fetchall()
         result: list[list[Photo]] = []
-        for row in hashes:
-            photos_rows = self._conn.execute(
-                "SELECT * FROM photo WHERE content_hash = ?", (row["content_hash"],)
-            ).fetchall()
-            result.append([_row_to_photo(r) for r in photos_rows])
+        for row in rows:
+            photo = _row_to_photo(row)
+            copies = [replace(photo, path=p, filename=p.name) for p in self.copies_of(photo.id)]
+            result.append([photo, *copies])
         return result
 
     def list_by_month(self, page: Page) -> list[tuple[str, list[Photo]]]:
