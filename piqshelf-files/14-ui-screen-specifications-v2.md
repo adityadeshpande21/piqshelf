@@ -1,5 +1,7 @@
 # Photo Manager — UI Screen Specifications v2 (from concept mockup v2.1)
 
+> Since 0.4.0 the screens are as described in `17-folders-events-and-tags.md`. This page is kept for history.
+
 **Doc:** 14 · **v2 — supersedes v1** · Companion to doc 13 v2
 **Status:** Draft — pending review
 **Source:** `photo-manager-concept-v2.html` (Autumn Harvest · Verdana), plus the v1 transcriptions for screens the concept carries over unchanged (onboarding, indexing, settings, tag editor). Token names are doc 13 v2's.

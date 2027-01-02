@@ -8,6 +8,7 @@ from PIL import Image
 from PIL.ExifTags import IFD, TAGS
 
 from photomanager.domain.entities import ExifData
+from photomanager.domain.names import date_from_name
 from photomanager.system.images import orientation_of
 
 _EXIF_DATETIME_FMT = "%Y:%m:%d %H:%M:%S"
@@ -58,6 +59,9 @@ def extract_exif(path: Path) -> ExifData:
             break
         except ValueError:
             continue
+
+    if taken_at is None:
+        taken_at = date_from_name(path.name)
 
     lat, lon = _parse_gps(gps) if gps else (None, None)
 

@@ -1,9 +1,6 @@
 from pathlib import Path
 
-import pytest
-
 from photomanager.indexing.exif import extract_exif
-
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 

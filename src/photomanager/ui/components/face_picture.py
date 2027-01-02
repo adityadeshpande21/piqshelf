@@ -2,17 +2,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from nicegui import ui
+from nicegui import app, ui
+
+_shown: dict[Path, str] = {}
 
 
-def face_picture(path: Path | None, size: int = 64, radius: str = "999px") -> ui.element:
-    """A face, or a quiet placeholder if the photo can't be read right now."""
-    style = f"width: {size}px; height: {size}px; border-radius: {radius}; flex: none"
+def face_picture(path: Path | None, size: int, radius: str = "50%") -> ui.element:
+    """A face, or a quiet stand-in while its photo can't be opened."""
+    style = f"width: {size}px; height: {size}px; border-radius: {radius}"
     if path is None:
-        holder = ui.element("div").classes("flex items-center justify-center").style(
-            f"{style}; background: var(--pm-track)"
-        )
-        with holder:
-            ui.icon("person", size="sm").style("color: var(--pm-text-muted)")
-        return holder
-    return ui.image(path).props("no-spinner no-transition").style(style)
+        with ui.element("span").classes("pm-face").style(style) as box:
+            ui.icon("person", size=f"{size // 2}px")
+        return box
+    if path not in _shown:
+        _shown[path] = app.add_static_file(local_file=path)
+    return ui.element("img").classes("pm-face").style(style).props(f'src="{_shown[path]}" alt=""')

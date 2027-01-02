@@ -1,5 +1,7 @@
 # Photo Manager — Layouts & Components
 
+> Since 0.4.0 the screens are as described in `17-folders-events-and-tags.md`. This page is kept for history.
+
 **Doc:** 03 of 06 · Flow: Journeys → Stories → **Layouts & Components** → Actions → Impact → Code
 **Status:** Draft — pending review
 **Purpose:** The visual vocabulary that Step 4 (Actions) will operate on. Every component here maps back to one or more user stories.

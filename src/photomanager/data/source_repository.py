@@ -6,6 +6,8 @@ from pathlib import Path
 
 from photomanager.domain.entities import Source
 
+COLORS = 8  # the pastels that tell folders apart
+
 
 def _row_to_source(row: sqlite3.Row) -> Source:
     return Source(
@@ -17,6 +19,8 @@ def _row_to_source(row: sqlite3.Row) -> Source:
         connected=bool(row["connected"]),
         unfinished=bool(row["unfinished"]),
         thumbs_on_mac=bool(row["thumbs_on_mac"]),
+        color=row["color"] or 0,
+        auto_check=bool(row["auto_check"]),
     )
 
 
@@ -44,12 +48,14 @@ class SourceRepository:
         thumbs_on_mac: bool = False,
     ) -> Source:
         """`unfinished` starts out true: the folder has yet to be scanned."""
+        used = [s.color for s in self.all()]
+        color = min(range(COLORS), key=lambda c: (used.count(c), c))
         cur = self._conn.execute(
-            "INSERT INTO source(path, label, volume_id, inside, connected, unfinished, thumbs_on_mac, added_at) "
-            "VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+            "INSERT INTO source(path, label, volume_id, inside, connected, unfinished, thumbs_on_mac, added_at, color) "
+            "VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)",
             (
                 str(path), label, volume_id, inside, int(connected), int(thumbs_on_mac),
-                int(datetime.now(tz=UTC).timestamp()),
+                int(datetime.now(tz=UTC).timestamp()), color,
             ),
         )
         self._conn.commit()
@@ -63,6 +69,15 @@ class SourceRepository:
 
     def set_unfinished(self, source_id: int, unfinished: bool) -> None:
         self._conn.execute("UPDATE source SET unfinished = ? WHERE id = ?", (int(unfinished), source_id))
+        self._conn.commit()
+
+    def set_auto_check(self, source_id: int, on: bool) -> None:
+        self._conn.execute("UPDATE source SET auto_check = ? WHERE id = ?", (int(on), source_id))
+        self._conn.commit()
+
+    def rename(self, source_id: int, label: str) -> None:
+        """Changes the name shown in the app, never the folder."""
+        self._conn.execute("UPDATE source SET label = ? WHERE id = ?", (label, source_id))
         self._conn.commit()
 
     def set_volume(self, source_id: int, volume_id: str | None, inside: str | None) -> None:

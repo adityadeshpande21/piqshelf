@@ -136,3 +136,11 @@ def show_folder(folder: Path) -> None:
 
 def mark_sent(person_id: int, photo_ids: list[int], shares: ShareRepository) -> None:
     shares.mark(person_id, photo_ids)
+
+
+def reveal(path: Path) -> bool:
+    """Shows a file or folder in the Finder. False if it isn't there."""
+    if not path.exists():
+        return False
+    mac_share.reveal_in_finder(path)
+    return True

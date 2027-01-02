@@ -1,9 +1,9 @@
 import hashlib
 from pathlib import Path
 
-from photomanager.indexing.hasher import compute_hash, fast_path_changed
 from photomanager.domain.entities import Photo
 from photomanager.domain.enums import PhotoStatus
+from photomanager.indexing.hasher import compute_hash, fast_path_changed
 
 
 def test_compute_hash(tmp_path: Path) -> None:

@@ -28,8 +28,7 @@ class TrayGrid:
         self._tiles: dict[int, TrayTile] = {}
 
         with ui.column().classes("w-full gap-0"):
-            self._count_label = ui.label("").classes("pm-caption px-2 py-2")
-            self._grid_container = ui.element("div").classes("grid w-full px-2").style(
+            self._grid_container = ui.element("div").classes("grid w-full px-4").style(
                 "gap: 6px; grid-template-columns: repeat(3, 1fr)"
             )
             self._load_more_btn = (
@@ -51,7 +50,6 @@ class TrayGrid:
         page = Page(offset=self._offset, limit=_PAGE_SIZE)
         photos, total = self._fetch(FilterSet(), page)
         self._total = total
-        self._count_label.set_text(f"{total} photo{'s' if total != 1 else ''}")
 
         with self._grid_container:
             for photo in photos:

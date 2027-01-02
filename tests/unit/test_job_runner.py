@@ -48,7 +48,7 @@ def test_pause_and_resume_update_state_on_live_progress() -> None:
         progress.done = 1
 
     runner = JobRunner()
-    runner.submit(job, JobKind.SYNC)
+    runner.submit(job, JobKind.SCAN)
 
     # Give the worker a moment to start and reach pause_event.wait().
     time.sleep(0.05)

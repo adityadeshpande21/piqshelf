@@ -1,7 +1,5 @@
 from datetime import date
 
-import pytest
-
 from photomanager.search.filters import DateRange, FilterSet
 from photomanager.search.query_builder import build_where
 
@@ -32,7 +30,7 @@ def test_camera_filter() -> None:
 
 def test_tags_filter() -> None:
     sql, params = build_where(FilterSet(tags=["beach", "Sunset"]))
-    assert "name_lower IN" in sql
+    assert sql.count("name_lower = ?") == 2  # a photo has to have both
     assert "beach" in params
     assert "sunset" in params  # lowercased
 
