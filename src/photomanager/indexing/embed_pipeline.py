@@ -8,6 +8,7 @@ from photomanager.ai.protocols import EmbedderProvider
 from photomanager.config.constants import EMBED_CURSOR_KEY
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.domain.jobs import JobProgress
+from photomanager.search.query_builder import here
 
 
 def run_embedding_pass(
@@ -22,7 +23,7 @@ def run_embedding_pass(
     no path-cursor seek logic needed (unlike scan, which must resume mid-walk).
     """
     rows = repo._conn.execute(
-        "SELECT id, path FROM photo WHERE status = 'indexed' AND embedding IS NULL ORDER BY id"
+        f"SELECT id, path FROM photo WHERE {here()} AND embedding IS NULL ORDER BY id"
     ).fetchall()
     progress.total = len(rows)
     start_time = time.monotonic()

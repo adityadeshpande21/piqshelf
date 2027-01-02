@@ -306,6 +306,9 @@ def render_print_canvas(
         if result == print_service.RenderStartResult.ALREADY_RUNNING:
             ui.notify("Another job is already running -- try again shortly.")
             return
+        if result == print_service.RenderStartResult.PHOTOS_AWAY:
+            ui.notify("Connect the drive with these photos first. Prints are made from the originals.")
+            return
         ui.notify("Rendering…")
 
     def _refresh_save_visibility() -> None:

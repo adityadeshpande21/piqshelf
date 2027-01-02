@@ -6,8 +6,17 @@ if TYPE_CHECKING:
     from photomanager.search.filters import FilterSet
 
 
+def here(table: str = "") -> str:
+    """SQL for "this photo can be opened now": it is indexed and its drive isn't away."""
+    dot = f"{table}." if table else ""
+    return (
+        f"{dot}status = 'indexed' AND "
+        f"{dot}source_id NOT IN (SELECT id FROM source WHERE connected = 0)"
+    )
+
+
 def build_where(filters: FilterSet) -> tuple[str, list[Any]]:
-    clauses: list[str] = ["status = 'indexed'"]
+    clauses: list[str] = [here()]
     params: list[Any] = []
 
     if filters.date_range is not None:

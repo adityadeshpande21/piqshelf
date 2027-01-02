@@ -160,6 +160,7 @@ def delete_print_album(print_album_id: int, print_repo: PrintAlbumRepository, se
 class RenderStartResult(StrEnum):
     STARTED = "started"
     ALREADY_RUNNING = "already_running"
+    PHOTOS_AWAY = "photos_away"
 
 
 def render(
@@ -180,6 +181,9 @@ def render(
     placements_by_page = {page.id: print_repo.placements_for(page.id) for page in pages}
     photo_ids = {p.photo_id for placements in placements_by_page.values() for p in placements}
     photos_by_id = {pid: photo for pid in photo_ids if (photo := photo_repo.get(pid)) is not None}
+    if any(photo_repo.is_away(photo.source_id) for photo in photos_by_id.values()):
+        return RenderStartResult.PHOTOS_AWAY  # those slots would print empty
+    settings.prints_dir.mkdir(parents=True, exist_ok=True)
     out_path = settings.prints_dir / f"{print_album_id}.pdf"
 
     def _render_job(progress: JobProgress, pause_event: threading.Event) -> None:

@@ -4,7 +4,7 @@ Local-first photo manager for macOS. Index, browse, tag, and organize your photo
 
 ## What it does
 
-- **Indexes** a local folder or external drive into a lightweight SQLite database stored alongside your photos (`.piqshelf/`)
+- **Indexes** any number of folders and external drives into one SQLite library on your Mac
 - **Browses** your library by month with fast thumbnail scrolling
 - **Finds people** — groups faces, asks "Who is this?", and learns from every correction
 - **Shares** a person's photos by WhatsApp, AirDrop, Messages, Mail or a folder, and next time offers only the new ones
@@ -12,7 +12,7 @@ Local-first photo manager for macOS. Index, browse, tag, and organize your photo
 - **Tags** photos manually; auto-tagging via Apple Vision in Phase 2
 - **Albums** for curated groupings — deleting an album never touches the photos
 - **Syncs incrementally** — detects new, edited, copied, moved, and deleted files; preserves tags, favorites and names across folder moves and edits
-- **Portable index** — plug the same drive into any Mac and everything is there
+- **Knows your drives** — unplug one and its photos wait; people, names and albums stay
 
 ## Requirements
 
@@ -29,7 +29,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 uv run piqshelf
 ```
 
-On first launch, choose the folder or drive that contains your photos. The app creates `.piqshelf/` there and begins scanning in the background.
+On first launch, choose the folder or drive that contains your photos. The app begins scanning in the background. Add more folders later in **Settings**.
 
 ## People
 
@@ -49,9 +49,23 @@ Young children look alike to face models, so the app is stricter with them: one 
 
 What goes out is a JPEG copy that keeps the date it was taken and nothing else: no location, no camera details, no names. Originals are never changed. Temporary copies are in `~/Library/Caches/PiqShelf/Sharing` and are cleared after two days.
 
-## Your photo drive
+## Where everything is kept
 
-Quit PiqShelf before you eject the drive. The index, names and face data are in the hidden `.piqshelf` folder on the drive, so your work moves with it. It also means that anyone you lend the drive to has the names and face data. Delete `.piqshelf/` from a drive before you give it away.
+| What | Where |
+|---|---|
+| Names, faces, tags, albums, favorites, sharing history, print albums | `~/Library/Application Support/PiqShelf/library.db` on your Mac |
+| Daily copies of that library (the last two) | `~/Library/Application Support/PiqShelf/Backups` |
+| Thumbnails | `.piqshelf/thumbs` in each photo folder, because a million of them take about 40 GB |
+| Your photos | Where they are. PiqShelf only reads them |
+
+One library covers every folder and drive, so a person you name once is the same person everywhere. Add and remove folders in **Settings > Photo Folders**. A million photos need about 1 GB for the library.
+
+- **Unplugged drives:** their photos are hidden until the drive is back. People, names and albums stay. A drive is recognised even after you rename it.
+- **The same photo on two drives** counts as one photo and opens from whichever drive is connected.
+- **Another Mac** starts with an empty library. To move everything, quit PiqShelf and copy the `PiqShelf` folder above.
+- **To go back to a daily copy,** quit PiqShelf, delete `library.db`, `library.db-wal` and `library.db-shm`, and rename the copy to `library.db`.
+
+**Coming from 0.2 or earlier?** The library used to be in `.piqshelf/index.db` inside the photo folder. The first scan moves it in and renames the old file to `index.moved-to-mac.db`. Once you have checked that your names and albums are there, you can delete that file and the `faces` and `prints` folders beside it. Until then, anyone who has the drive has the old names too.
 
 ## Development
 
@@ -81,7 +95,7 @@ ui ──> services ──> { indexing, search, ai, system, data } ──> domai
 
 The `services` layer is the only surface the UI touches. `config` and `domain` are importable by all. The constraint is enforced by `import-linter` on every test run.
 
-The index and thumbnails live on the source drive under `.photoindex/` — the library is self-contained and portable.
+The library lives on the Mac; only thumbnails are kept beside the photos. See `piqshelf-files/16-central-library.md`.
 
 ## Project status
 
@@ -89,5 +103,5 @@ The index and thumbnails live on the source drive under `.photoindex/` — the l
 |---|---|---|
 | 1a — Walking skeleton | Done | Scan, index, thumbnail grid, onboarding, scan resume |
 | 1b — Full Phase 1 | Done | Filters, detail view, tags, albums, incremental sync with move detection |
-| Stage 3 — People and sharing | Built, needs a trial on a Mac | Face grouping, naming, corrections, sharing with history |
+| Stage 3 — People and sharing | Built, needs a trial on a Mac | Face grouping, naming, corrections, sharing with history, one library for all drives |
 | 2 — AI & semantic search | Planned | Apple Vision auto-tagging, MLX CLIP embeddings, description search |

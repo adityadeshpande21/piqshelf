@@ -5,6 +5,19 @@ import sqlite3
 from photomanager.config.constants import SCHEMA_VERSION, SCHEMA_VERSION_KEY
 
 SCHEMA_DDL = """
+-- Photo folders. One library covers all of them, on any number of drives.
+CREATE TABLE IF NOT EXISTS source (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    path          TEXT NOT NULL UNIQUE,
+    label         TEXT NOT NULL,
+    volume_id     TEXT,
+    inside        TEXT,
+    connected     INTEGER NOT NULL DEFAULT 1,
+    unfinished    INTEGER NOT NULL DEFAULT 1,
+    thumbs_on_mac INTEGER NOT NULL DEFAULT 0,
+    added_at      INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS photo (
     id           INTEGER PRIMARY KEY,
     content_hash TEXT NOT NULL UNIQUE,
@@ -35,10 +48,10 @@ CREATE INDEX IF NOT EXISTS idx_photo_path   ON photo(path);
 
 -- Further files with exactly the same contents as a photo.
 CREATE TABLE IF NOT EXISTS photo_copy (
-    path     TEXT PRIMARY KEY,
-    photo_id INTEGER NOT NULL REFERENCES photo(id) ON DELETE CASCADE,
-    mtime    INTEGER NOT NULL,
-    filesize INTEGER NOT NULL
+    path      TEXT PRIMARY KEY,
+    photo_id  INTEGER NOT NULL REFERENCES photo(id) ON DELETE CASCADE,
+    mtime     INTEGER NOT NULL,
+    filesize  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_copy_photo ON photo_copy(photo_id);
 
@@ -178,6 +191,10 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, column_ddl
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_DDL)
+    _ensure_column(conn, "photo", "source_id", "INTEGER REFERENCES source(id)")
+    _ensure_column(conn, "photo_copy", "source_id", "INTEGER REFERENCES source(id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_photo_source ON photo(source_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_copy_source ON photo_copy(source_id)")
     _ensure_column(conn, "photo", "meta_version", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "photo", "faces_version", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "print_album", "border_width_mm", "REAL NOT NULL DEFAULT 0.0")

@@ -22,6 +22,7 @@ from photomanager.indexing import face_grouping
 from photomanager.search.filters import FilterSet, Page
 from photomanager.services import lifecycle
 from photomanager.services import people as svc
+from photomanager.services import sources
 from photomanager.system.job_runner import JobRunner
 
 AAI, BABA, NOBODY = (200, 0, 0), (0, 0, 200), (255, 255, 255)
@@ -73,10 +74,10 @@ class Library:
             photo(self.root / f"baba{i}.jpg", BABA)
         photo(self.root / "both.jpg", AAI, BABA)
         photo(self.root / "view.jpg", NOBODY)
-        self.settings = Settings(source_path=self.root, find_people=True)
-        self.settings.photoindex_dir.mkdir()
+        self.settings = Settings(data_dir=tmp / "mac", find_people=True)
+        sources.open_library(self.settings)
+        sources.add_folder(self.root, self.settings)
         self.conn = get_write_connection(self.settings.db_path)
-        ensure_schema(self.conn)
         self.photos, self.people = PhotoRepository(self.conn), PeopleRepository(self.conn)
         self.finder, self.runner = StubFinder(), JobRunner()
 

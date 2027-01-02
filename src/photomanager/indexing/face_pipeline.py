@@ -21,7 +21,7 @@ _LARGE, _FEW = 50_000, 0.05  # when placing only the new faces is worth it
 
 
 def run_face_pass(
-    root: Path,
+    folders: list[Path],
     people: PeopleRepository,
     finder: FaceProvider,
     progress: JobProgress,
@@ -50,8 +50,8 @@ def run_face_pass(
             progress.current_file = Path(batch[0][1]).name
             results = list(pool.map(look, batch))
             failed = sum(faces is None for _, faces in results)
-            if failed and not root.is_dir():
-                raise FileNotFoundError(f"{root} was disconnected")
+            if failed and (gone := next((f for f in folders if not f.is_dir()), None)):
+                raise FileNotFoundError(f"{gone} was disconnected")
             progress.error_count += failed
             # A photo that can't be read counts as looked at; it is tried again if it changes.
             people.record([(photo_id, faces or []) for photo_id, faces in results])

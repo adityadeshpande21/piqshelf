@@ -9,7 +9,7 @@ from photomanager.config.constants import META_VERSION
 from photomanager.config.settings import Settings
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.data.tag_repository import TagRepository
-from photomanager.domain.entities import Photo
+from photomanager.domain.entities import Photo, Source
 from photomanager.domain.enums import PhotoStatus, TagSource
 from photomanager.indexing.exif import extract_exif
 from photomanager.indexing.geocode import reverse_geocode
@@ -17,7 +17,9 @@ from photomanager.indexing.hasher import compute_hash, fast_path_changed
 from photomanager.indexing.thumbnails import generate_thumbnail
 
 
-def _read_photo(path: Path, content_hash: str, settings: Settings, refresh: bool = False) -> Photo:
+def _read_photo(
+    path: Path, content_hash: str, settings: Settings, source: Source | None, refresh: bool = False
+) -> Photo:
     """Everything the file itself says. `refresh` also redoes a thumbnail that an older
     version may have saved sideways."""
     st = path.stat()
@@ -25,7 +27,7 @@ def _read_photo(path: Path, content_hash: str, settings: Settings, refresh: bool
     thumb_path: str | None
     try:
         thumb_path = generate_thumbnail(
-            path, settings.thumbs_dir, content_hash, force=refresh and exif.orientation != 1
+            path, settings.thumbs_for(source), content_hash, force=refresh and exif.orientation != 1
         )
     except Exception:
         thumb_path = None
@@ -47,6 +49,7 @@ def _read_photo(path: Path, content_hash: str, settings: Settings, refresh: bool
         thumb_path=thumb_path,
         indexed_at=datetime.now(tz=UTC),
         meta_version=META_VERSION,
+        source_id=source.id if source else None,
     )
 
 
@@ -59,9 +62,9 @@ def _stored(repo: PhotoRepository, photo_id: int) -> Photo:
 def _release_path(repo: PhotoRepository, photo: Photo) -> None:
     """Another photo now lives at this photo's path. Carry on with an exact copy if there
     is one, otherwise the photo is missing (and keeps its tags in case it comes back)."""
-    for copy in repo.copies_of(photo.id):
-        if copy.is_file():
-            repo.update_path(photo.id, copy)
+    for copy, source_id in repo.copies_of(photo.id):
+        if copy.is_file() or repo.is_away(source_id):
+            repo.update_path(photo.id, copy, source_id=source_id)
             return
     repo.set_status(photo.id, PhotoStatus.MISSING)
 
@@ -73,21 +76,25 @@ def process_file(
     settings: Settings,
     write_conn: sqlite3.Connection,
     tag_repo: TagRepository | None = None,
+    source: Source | None = None,
 ) -> Photo:
     """Process a single file through the indexing pipeline."""
+    source_id = source.id if source else None
     here = repo.by_path(path)
 
     # Fast path: unchanged file already in the index
     if here is not None and here.status == PhotoStatus.INDEXED and not fast_path_changed(path, here):
         if here.meta_version < META_VERSION:
-            repo.rewrite(here.id, _read_photo(path, here.content_hash, settings, refresh=True))
+            repo.rewrite(here.id, _read_photo(path, here.content_hash, settings, source, refresh=True))
             return _stored(repo, here.id)
         # Regenerate the thumbnail if it vanished (e.g. thumbs dir cleared to
         # rebuild at a new THUMB_SIZE) -- generation is otherwise skipped forever
         # because the row already exists.
         if not here.thumb_path or not Path(here.thumb_path).exists():
             try:
-                here.thumb_path = generate_thumbnail(path, settings.thumbs_dir, here.content_hash)
+                here.thumb_path = generate_thumbnail(
+                    path, settings.thumbs_for(source), here.content_hash
+                )
                 repo.set_thumb_path(here.id, here.thumb_path)
             except Exception:
                 pass
@@ -106,16 +113,17 @@ def process_file(
     if same is not None and same.path != path:
         if here is not None and here.status == PhotoStatus.INDEXED:
             _release_path(repo, here)
-        if same.status == PhotoStatus.INDEXED and same.path.is_file():
-            repo.add_copy(same.id, path, mtime, filesize)  # both files are there: an exact copy
+        if same.status == PhotoStatus.INDEXED and (same.path.is_file() or repo.is_away(same.source_id)):
+            # Both files are there, perhaps on a drive that is away right now: an exact copy.
+            repo.add_copy(same.id, path, mtime, filesize, source_id)
             return same
-        repo.update_path(same.id, path, mtime, filesize)  # the photo has moved
+        repo.update_path(same.id, path, mtime, filesize, source_id)  # the photo has moved
         return _stored(repo, same.id)
 
     if copy is not None:
         repo.remove_copy(str(path))  # used to be a copy, but its contents changed
 
-    photo = _read_photo(path, content_hash, settings)
+    photo = _read_photo(path, content_hash, settings, source)
 
     if same is not None:
         repo.rewrite(same.id, photo)  # touched, back after going missing, or never finished

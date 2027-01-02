@@ -36,6 +36,8 @@ scan or sync → `run_face_pass` (only photos that are new or changed, saved in 
 - The photo viewer cropped tall photos.
 - The Favorites filter did nothing.
 
+The library itself moved to the Mac afterwards: see doc 16.
+
 ## Not yet proven
 
 AirDrop, Messages, Mail, the clipboard, and the folder window on a real Mac; scan speed from a real external drive; the same child at different ages.
