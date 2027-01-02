@@ -13,6 +13,9 @@ class Settings:
     thumb_size: tuple[int, int] = field(default_factory=lambda: (256, 256))
     dark_mode: bool | None = None  # None follows the system's light/dark preference
     find_people: bool = False  # the user agreed to look for faces
+    find_things: bool = False  # the user wants tags and search by description
+    last_place: str = ""  # the page that was open when the app was closed
+    row_height: int = 200  # how large photos are shown
     legacy_source: Path | None = None  # the one folder of an older version, until it is moved in
     models_dir_override: Path | None = None  # None -> default app_data_dir/models
 
@@ -64,10 +67,13 @@ class Settings:
 
     def save(self) -> None:
         self.app_data_dir.mkdir(parents=True, exist_ok=True)
-        data: dict[str, str | bool | None] = {
+        data: dict[str, str | bool | int | None] = {
             "source_path": str(self.legacy_source) if self.legacy_source else None,
             "dark_mode": self.dark_mode,
             "find_people": self.find_people,
+            "find_things": self.find_things,
+            "last_place": self.last_place,
+            "row_height": self.row_height,
             "models_dir_override": str(self.models_dir_override)
             if self.models_dir_override
             else None,
@@ -86,8 +92,11 @@ class Settings:
                 if "dark_mode" in data:
                     settings.dark_mode = data["dark_mode"]
                 settings.find_people = bool(data.get("find_people"))
+                settings.find_things = bool(data.get("find_things"))
+                settings.last_place = str(data.get("last_place") or "")
+                settings.row_height = int(data.get("row_height") or 200)
                 if data.get("models_dir_override"):
                     settings.models_dir_override = Path(data["models_dir_override"])
-            except (json.JSONDecodeError, KeyError):
+            except (ValueError, KeyError, TypeError):
                 pass
         return settings

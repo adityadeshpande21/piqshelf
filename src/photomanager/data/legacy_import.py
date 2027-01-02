@@ -75,7 +75,7 @@ def _merge(conn: sqlite3.Connection, source_id: int) -> int:
         "FROM old.photo o LEFT JOIN main.photo m ON m.content_hash = o.content_hash",
         (after("photo"),),
     )
-    columns = [c for c in _columns(conn, "photo") if c not in ("id", "source_id")]
+    columns = [c for c in _columns(conn, "photo") if c not in ("id", "source_id", "folder_id", "event_id")]
     listed = ", ".join(columns)
     conn.execute(
         f"INSERT INTO main.photo(id, source_id, {listed}) SELECT m.new, ?, {', '.join('o.' + c for c in columns)} "
@@ -95,6 +95,7 @@ def _merge(conn: sqlite3.Connection, source_id: int) -> int:
     )
 
     # tags by name
+    # (ensure_schema has already left the labels of the old tagger behind)
     conn.execute("INSERT OR IGNORE INTO main.tag(name, name_lower) SELECT name, name_lower FROM old.tag")
     conn.execute(
         "INSERT INTO map_tag SELECT o.id, t.id, 0 FROM old.tag o JOIN main.tag t ON t.name_lower = o.name_lower"
@@ -140,10 +141,6 @@ def _merge(conn: sqlite3.Connection, source_id: int) -> int:
     )
 
     _merge_people(conn, after)
-    conn.execute(
-        "INSERT OR IGNORE INTO main.app_state(key, value) "
-        "SELECT key, value FROM old.app_state WHERE key = 'embed_cursor'"
-    )
     return int(conn.execute("SELECT COUNT(*) FROM map_photo").fetchone()[0])
 
 

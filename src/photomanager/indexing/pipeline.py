@@ -1,16 +1,13 @@
 from __future__ import annotations
 
-import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-from photomanager.ai.protocols import TaggerProvider
 from photomanager.config.constants import META_VERSION
 from photomanager.config.settings import Settings
 from photomanager.data.photo_repository import PhotoRepository
-from photomanager.data.tag_repository import TagRepository
 from photomanager.domain.entities import Photo, Source
-from photomanager.domain.enums import PhotoStatus, TagSource
+from photomanager.domain.enums import PhotoStatus
 from photomanager.indexing.exif import extract_exif
 from photomanager.indexing.geocode import reverse_geocode
 from photomanager.indexing.hasher import compute_hash, fast_path_changed
@@ -30,7 +27,9 @@ def _read_photo(
             path, settings.thumbs_for(source), content_hash, force=refresh and exif.orientation != 1
         )
     except Exception:
-        thumb_path = None
+        if exif.width is None:
+            raise  # nothing about this file can be read: it is reported, not shown as a blank
+        thumb_path = ""  # a picture that only opens partly; don't try again until it changes
     return Photo(
         id=0,
         content_hash=content_hash,
@@ -72,10 +71,7 @@ def _release_path(repo: PhotoRepository, photo: Photo) -> None:
 def process_file(
     path: Path,
     repo: PhotoRepository,
-    tagger: TaggerProvider,
     settings: Settings,
-    write_conn: sqlite3.Connection,
-    tag_repo: TagRepository | None = None,
     source: Source | None = None,
 ) -> Photo:
     """Process a single file through the indexing pipeline."""
@@ -97,7 +93,8 @@ def process_file(
                 )
                 repo.set_thumb_path(here.id, here.thumb_path)
             except Exception:
-                pass
+                repo.set_status(here.id, PhotoStatus.ERROR)  # damaged since; seen again once it can be read
+                raise
         return here
 
     st = path.stat()
@@ -135,12 +132,6 @@ def process_file(
         if here is not None and here.status == PhotoStatus.INDEXED:
             _release_path(repo, here)
         photo_id = repo.upsert(photo)
-
-    if tag_repo is not None:
-        for name in tagger.tag(path):
-            tag = tag_repo.get_or_create(name)
-            if not tag_repo.is_suppressed(photo_id, tag.id):
-                tag_repo.add(photo_id, tag.id, TagSource.AUTO)
 
     return _stored(repo, photo_id)
 

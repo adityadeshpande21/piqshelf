@@ -8,9 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 from PIL import Image
-from test_people import AAI, BABA, NOBODY, StubFinder, photo
+from test_people import AAI, BABA, NOBODY, StubFinder, StubModel, photo
 
-from photomanager.ai.null_provider import NullTagger
 from photomanager.config.settings import Settings
 from photomanager.data import legacy_import
 from photomanager.data.album_repository import AlbumRepository
@@ -26,8 +25,10 @@ from photomanager.domain.enums import JobState, TagSource
 from photomanager.domain.jobs import JobProgress
 from photomanager.indexing import face_grouping
 from photomanager.search.filters import FilterSet, Page
-from photomanager.services import lifecycle, sources
 from photomanager.services import people as people_svc
+from photomanager.services import sources
+from photomanager.services import work as work_svc
+from photomanager.services.work import Work
 from photomanager.system import source_monitor
 from photomanager.system.job_runner import JobRunner
 from photomanager.system.source_monitor import SourceMonitor, Volume
@@ -48,6 +49,7 @@ class Mac:
             photo(self.blue / f"aai-b{i}.jpg", AAI)
         self.settings = Settings(data_dir=tmp / "mac", find_people=True)
         self.monitor, self.finder, self.runner = SourceMonitor(), StubFinder(), JobRunner()
+        self.work = Work(self.settings, self.runner, self.finder, StubModel())
         sources.open_library(self.settings)
         self.conn = get_write_connection(self.settings.db_path)
         self.photos, self.people = PhotoRepository(self.conn), PeopleRepository(self.conn)
@@ -71,9 +73,8 @@ class Mac:
         return added
 
     def sync(self) -> JobProgress:
-        lifecycle.sync_now(self.settings, self.photos, NullTagger(), self.runner, self.finder)
-        assert self.runner._thread is not None
-        self.runner._thread.join()
+        self.work.check(everything=True)
+        self.runner.join()
         return self.runner.status()
 
     def unplug(self, name: str) -> bool:
@@ -222,25 +223,23 @@ def test_drive_that_cannot_be_written_to(mac: Mac, monkeypatch: pytest.MonkeyPat
 def test_drive_pulled_during_a_scan(mac: Mac, monkeypatch: pytest.MonkeyPatch) -> None:
     sources.add_folder(mac.red, mac.settings)
     sources.add_folder(mac.blue, mac.settings)
-    original, calls = lifecycle.run_sync, []
+    original, calls = work_svc.run_sync, []
 
-    def pulled(root: Path, *args, **kw) -> None:  # type: ignore[no-untyped-def]
+    def pulled(root: Path, *args, **kw):  # type: ignore[no-untyped-def]
         calls.append(root)
         if root == mac.red and len([c for c in calls if c == mac.red]) == 1:
             shutil.move(mac.volumes / "red", mac.cupboard / "red")
-        original(root, *args, **kw)
+        return original(root, *args, **kw)
 
-    monkeypatch.setattr(lifecycle, "run_sync", pulled)
-    status = mac.sync()
-    assert status.state == JobState.ERROR
+    monkeypatch.setattr(work_svc, "run_sync", pulled)
+    mac.sync()  # the other drive is scanned all the same
+    runs = {r.source_id: r.state for r in sources.recent_scans(mac.settings)}
+    assert sorted(runs.values()) == ["done", "failed"]
     sources.refresh(mac.settings, mac.monitor)
-    args = (mac.settings, mac.photos, NullTagger(), mac.runner, mac.finder)
-    lifecycle.resume_pending(*args)
-    mac.runner._thread.join()  # type: ignore[union-attr]
     assert len(mac.library()) == 3
     mac.plug_in("red")
-    assert lifecycle.resume_pending(*args)
-    mac.runner._thread.join()  # type: ignore[union-attr]
+    assert mac.work.check() == 2
+    mac.runner.join()
     assert len(mac.library()) == 6 and not any(s.unfinished for s in mac.sources.all())
 
 
@@ -276,7 +275,7 @@ def old_library(folder: Path, files: dict[str, tuple[int, int, int]], person: st
     finder = StubFinder()
     ids = []
     for name, color in files.items():
-        made = process_file(photo(folder / name, color), repo, NullTagger(), settings, conn)
+        made = process_file(photo(folder / name, color), repo, settings)
         with Image.open(folder / name) as img:
             people.record([(made.id, finder.find(img.convert("RGB")))])
         ids.append(made.id)
@@ -312,7 +311,7 @@ def test_old_libraries_move_in_and_merge(mac: Mac) -> None:
     tags = TagRepository(mac.conn)
     diwali = mac.photos.query(FilterSet(tags=["diwali"]), Page())
     assert sorted(p.filename for p in diwali) == ["aai0.jpg", "blue.jpg"] and all(p.favorite for p in diwali)
-    assert [(t.name, n) for t, n in tags.all_tags()] == [("Diwali", 2)]
+    assert [(t.name, n) for t, n in tags.all_tags() if n] == [("Diwali", 2)]
     assert [(a.name, n) for a, n in AlbumRepository(mac.conn).list_all()] == [("Best", 1), ("Best", 1)]
     prints = mac.conn.execute(
         "SELECT p.filename FROM placement l JOIN print_page g ON g.id = l.page_id JOIN print_album b ON b.id = g.print_album_id "
@@ -359,8 +358,8 @@ def test_old_library_from_the_first_version(mac: Mac) -> None:
     sources.open_library(mac.settings)
     assert mac.settings.legacy_source is None
     assert sources.refresh(mac.settings, mac.monitor)
-    assert lifecycle.resume_pending(mac.settings, mac.photos, NullTagger(), mac.runner, mac.finder)
-    mac.runner._thread.join()  # type: ignore[union-attr]
+    assert mac.work.check()
+    mac.runner.join()
     assert mac.runner.status().state == JobState.DONE
     [tagged] = mac.photos.query(FilterSet(tags=["गणपती"]), Page())
     assert tagged.filename == "aai1.jpg" and tagged.favorite and len(mac.library()) == 3
@@ -390,7 +389,9 @@ def test_damaged_old_library(mac: Mac) -> None:
     index.parent.mkdir()
     index.write_bytes(b"not a database" * 500)
     sources.add_folder(mac.red, mac.settings)
-    status = mac.sync()
+    mac.work.scan(mac.sources.all()[0].id)
+    mac.runner.join()
+    status = mac.runner.status()
     assert status.state == JobState.ERROR and "couldn't be read" in (status.current_file or "")
     assert index.exists()
     assert mac.sync().state == JobState.DONE and len(mac.library()) == 3

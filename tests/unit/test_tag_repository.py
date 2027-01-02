@@ -1,7 +1,5 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-
-import pytest
 
 from photomanager.data.connection import get_write_connection
 from photomanager.data.photo_repository import PhotoRepository
@@ -26,7 +24,7 @@ def insert_photo(repo: PhotoRepository, content_hash: str = "abc") -> int:
         mtime=1700000000,
         filesize=1024,
         status=PhotoStatus.INDEXED,
-        taken_at=datetime(2023, 1, 1, tzinfo=timezone.utc),
+        taken_at=datetime(2023, 1, 1, tzinfo=UTC),
     )
     return repo.upsert(photo)
 

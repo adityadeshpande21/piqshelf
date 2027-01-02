@@ -9,92 +9,64 @@ from photomanager.services.context import AppContext
 from photomanager.ui import theme
 from photomanager.ui.components import paper_diagram
 from photomanager.ui.components.confirm_dialog import open_confirm_dialog
+from photomanager.ui.shell import Place, Shell
 
 _DEFAULT_PAPER_SIZE = "A4"
 
 
-def render_print_albums(
-    ctx: AppContext, on_back: Callable[[], None], on_open: Callable[[int], None]
-) -> None:
-    print_repo = ctx.print_repo()
-    album_repo = ctx.album_repo()
+def prints(shell: Shell, place: Place) -> None:
+    ctx = shell.ctx
+    print_repo, album_repo = ctx.print_repo(), ctx.album_repo()
 
-    with ui.column().classes("w-full min-h-screen gap-0").style("background: var(--pm-bg)"):
-        with ui.row().classes("w-full items-center px-6 py-3 gap-4").style(
-            "border-bottom: 1px solid var(--pm-border)"
-        ):
-            theme.icon_button("arrow_back", on_click=on_back)
-            ui.label("Print albums").classes("pm-title")
-            ui.space()
-            ui.button(
-                "New print album",
-                icon="add",
-                on_click=lambda: open_new_print_album_dialog(
-                    print_repo, album_repo, None, _refresh, on_open
-                ),
-            )
+    def open_one(print_album_id: int) -> None:
+        shell.go(Place("print", print_album_id))
 
-        container = ui.column().classes("w-full p-6 gap-3")
-
-        def _refresh() -> None:
-            container.clear()
-            _render_list(container, print_repo, ctx, on_open, _refresh)
-
-        _refresh()
-
-
-def _render_list(
-    container: ui.column,
-    print_repo,
-    ctx: AppContext,
-    on_open: Callable[[int], None],
-    on_refresh: Callable[[], None],
-) -> None:
-    print_albums = print_repo.list_all()
-    with container:
-        if not print_albums:
-            with ui.column().classes("items-center py-16 gap-4 w-full"):
-                ui.icon("local_printshop", size="xl").style("color: var(--pm-text-muted)")
-                ui.label("No print albums yet").classes("pm-body")
-                ui.label("Start one from any album.").classes("pm-caption")
+    with ui.element("div").classes("pm-top"), ui.element("div").classes("pm-bar"):
+        ui.label("Print").classes("pm-title")
+        ui.space()
+        ui.button(
+            "New print", icon="add",
+            on_click=lambda: open_new_print_album_dialog(print_repo, album_repo, None, lambda: None, open_one),
+        )
+    with ui.element("div").classes("pm-body-area"):
+        found = print_repo.list_all()
+        if not found:
+            theme.empty("print", "No prints yet", "Put photos in an album, then lay them out on pages to print.")
             return
-
-        with ui.element("div").classes(
-            "grid w-full [grid-template-columns:repeat(auto-fill,minmax(190px,1fr))]"
-        ).style("gap: 18px"):
-            for print_album, page_count in print_albums:
-                pa = print_album
-                with ui.card().tight().classes("pm-card").style(
-                    "border-radius: 14px; position: relative;"
-                ):
-                    with ui.column().classes("cursor-pointer gap-0").on(
-                        "click", lambda _, pa=pa: on_open(pa.id)
-                    ):
-                        pages = print_repo.pages_for(pa.id)
-                        with ui.element("div").classes(
-                            "w-full h-32 flex items-center justify-center"
-                        ).style("background: var(--pm-track);"):
-                            if pages:
-                                template = print_service.get_template(pages[0].template_id)
-                                paper_w_mm, paper_h_mm = print_service.paper_size_mm(pa.paper_size)
-                                paper_diagram.render_diagram(
-                                    template, paper_w_mm, paper_h_mm, width_px=74
-                                )
-                        with ui.card_section():
-                            ui.label(pa.name).classes("pm-body-strong")
+        with ui.element("div").classes("pm-cards"):
+            for print_album, page_count in found:
+                with theme.clickable(
+                    ui.element("div"), lambda p=print_album: open_one(p.id), print_album.name
+                ).classes("pm-card"):
+                    pages = print_repo.pages_for(print_album.id)
+                    with ui.element("div").classes("cover flex items-center justify-center"):
+                        if pages:
+                            width, height = print_service.paper_size_mm(print_album.paper_size)
+                            paper_diagram.render_diagram(
+                                print_service.get_template(pages[0].template_id), width, height, width_px=74
+                            )
+                    with ui.row().classes("w-full items-start no-wrap"):
+                        with ui.column().classes("gap-0 flex-1").style("min-width: 0"):
+                            ui.label(print_album.name).classes("name")
                             ui.label(
-                                f"{pa.paper_size} · {page_count} page{'s' if page_count != 1 else ''}"
+                                f"{print_album.paper_size}, {page_count} page{'s' if page_count != 1 else ''}"
                             ).classes("pm-caption")
+                        with theme.icon_button("more_horiz", small=True, tooltip="More").on(
+                            "click.stop", lambda: None
+                        ), ui.menu():
+                            ui.menu_item(
+                                "Delete this print",
+                                lambda p=print_album: _confirm_delete(p, print_repo, ctx, shell.again),
+                            )
 
-                    with theme.icon_button("more_vert").props("size=sm").style(
-                        "position: absolute; top: 8px; right: 8px;"
-                    ), ui.menu():
-                        ui.item(
-                            "Delete",
-                            on_click=lambda _, pa=pa: _confirm_delete(
-                                pa, print_repo, ctx, on_refresh
-                            ),
-                        )
+
+def print_canvas(shell: Shell, place: Place) -> None:
+    from photomanager.ui.pages.print_canvas import render_print_canvas
+
+    if shell.ctx.print_repo().get(place.id) is None:
+        shell.go(Place("prints"), remember=False)
+        return
+    render_print_canvas(place.id, shell.ctx, on_back=lambda: shell.go(Place("prints"), remember=False))
 
 
 def _confirm_delete(
@@ -104,8 +76,8 @@ def _confirm_delete(
     total_placements = sum(len(print_repo.placements_for(p.id)) for p in pages)
     body = (
         f"This will remove {len(pages)} page{'s' if len(pages) != 1 else ''} and "
-        f"{total_placements} placement{'s' if total_placements != 1 else ''}. "
-        "Your photos and the source album won't be touched."
+        f"{total_placements} photo{'s' if total_placements != 1 else ''} on them. "
+        "Your photos and the album stay as they are."
     )
 
     def _do_delete() -> None:
@@ -128,10 +100,10 @@ def open_new_print_album_dialog(
     with ui.dialog() as dlg:
         dlg.open()
         with ui.column().classes("pm-panel w-96 gap-4"):
-            ui.label("New print album").classes("pm-heading")
+            ui.label("New print").classes("pm-heading")
 
             if not album_options:
-                ui.label("Create an album first — print albums are seeded from one.").classes(
+                ui.label("Make an album first. A print is laid out from the photos in one.").classes(
                     "pm-caption"
                 )
                 with ui.row().classes("justify-end gap-2 w-full"):
@@ -140,12 +112,12 @@ def open_new_print_album_dialog(
 
             album_select = ui.select(
                 album_options,
-                label="Source album",
+                label="Album",
                 value=preselected_album_id or next(iter(album_options)),
             ).classes("w-full")
             name_input = ui.input(label="Name").classes("w-full")
             paper_select = ui.select(
-                print_service.paper_sizes(), label="Paper size", value=_DEFAULT_PAPER_SIZE
+                print_service.paper_sizes(), label="Paper", value=_DEFAULT_PAPER_SIZE
             ).classes("w-full")
 
             def _sync_default_name() -> None:

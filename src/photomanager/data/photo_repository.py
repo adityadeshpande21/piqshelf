@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from photomanager.config.constants import META_VERSION
@@ -39,7 +39,6 @@ def _row_to_photo(row: sqlite3.Row) -> Photo:
         indexed_at=datetime.fromtimestamp(row["indexed_at"], tz=UTC)
         if row["indexed_at"] is not None
         else None,
-        embedding=row["embedding"],
     )
 
 
@@ -92,8 +91,8 @@ class PhotoRepository:
             INSERT INTO photo (
                 content_hash, path, filename, mtime, filesize,
                 taken_at, latitude, longitude, place, camera,
-                width, height, thumb_path, favorite, status, indexed_at, embedding, meta_version, source_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                width, height, thumb_path, favorite, status, indexed_at, meta_version, source_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(content_hash) DO UPDATE SET
                 path=excluded.path,
                 filename=excluded.filename,
@@ -110,7 +109,6 @@ class PhotoRepository:
                 favorite=MAX(photo.favorite, excluded.favorite),
                 status=excluded.status,
                 indexed_at=excluded.indexed_at,
-                embedding=excluded.embedding,
                 meta_version=excluded.meta_version,
                 source_id=excluded.source_id
             """,
@@ -131,7 +129,6 @@ class PhotoRepository:
                 1 if photo.favorite else 0,
                 photo.status.value,
                 indexed_ts,
-                photo.embedding,
                 photo.meta_version,
                 photo.source_id,
             ),
@@ -161,12 +158,17 @@ class PhotoRepository:
 
     def rewrite(self, photo_id: int, photo: Photo) -> None:
         """Replaces everything read from the file, and nothing the user added: the photo
-        keeps its id, and so its tags, albums, favorite and prints. The search embedding
-        is dropped, and faces are looked for again, only if the contents changed."""
+        keeps its id, and so its tags, albums, favorite and prints. What it shows, and who is
+        in it, is worked out again only if the contents changed."""
+        for table in ("photo_vector", "face"):
+            self._conn.execute(
+                f"DELETE FROM {table} WHERE photo_id = ? AND (SELECT content_hash FROM photo WHERE id = ?) <> ?",
+                (photo_id, photo_id, photo.content_hash),
+            )
         self._conn.execute(
             """
             UPDATE photo SET
-                embedding = CASE WHEN content_hash = ? THEN embedding ELSE NULL END,
+                tags_version = CASE WHEN content_hash = ? THEN tags_version ELSE 0 END,
                 faces_version = CASE WHEN content_hash = ? THEN faces_version ELSE 0 END,
                 content_hash = ?, path = ?, filename = ?, mtime = ?, filesize = ?,
                 taken_at = ?, latitude = ?, longitude = ?, place = ?, camera = ?,
@@ -255,6 +257,59 @@ class PhotoRepository:
         )
         self._conn.commit()
 
+    def known_files(self, source_id: int | None, folder: Path) -> dict[str, tuple[int, int, bool]]:
+        """{path: (mtime, size, nothing left to do)} of every file known in this folder, so that
+        a scan only has to open the ones that are new or changed."""
+        low, high = f"{str(folder).rstrip('/')}/", f"{str(folder).rstrip('/')}0"
+        known = {
+            r["path"]: (r["mtime"], r["filesize"], bool(r["fine"]))
+            for r in self._conn.execute(
+                "SELECT path, mtime, filesize, (meta_version >= ? AND thumb_path IS NOT NULL) AS fine FROM photo "
+                "WHERE status = 'indexed' AND source_id IS ? AND path >= ? AND path < ?",
+                (META_VERSION, source_id, low, high),
+            )
+        }
+        for r in self._conn.execute(
+            "SELECT path, mtime, filesize FROM photo_copy WHERE source_id IS ? AND path >= ? AND path < ?",
+            (source_id, low, high),
+        ):
+            known.setdefault(r["path"], (r["mtime"], r["filesize"], True))
+        return known
+
+    def taken_on(self, photo_ids: list[int]) -> list[date | None]:
+        """The day each of these photos was taken."""
+        found: dict[int, date] = {}
+        for start in range(0, len(photo_ids), 500):
+            part = photo_ids[start : start + 500]
+            for r in self._conn.execute(
+                f"SELECT id, taken_at FROM photo WHERE taken_at IS NOT NULL AND id IN ({', '.join('?' * len(part))})",
+                part,
+            ):
+                found[r["id"]] = datetime.fromtimestamp(r["taken_at"], tz=UTC).date()
+        return [found.get(i) for i in photo_ids]
+
+    def newest_id(self) -> int:
+        return int(self._conn.execute("SELECT IFNULL(MAX(id), 0) FROM photo").fetchone()[0])
+
+    def read_again(self, source_id: int, folder: Path) -> None:
+        """Has the next scan read every photo in this folder again, whether it changed or not."""
+        low, high = f"{str(folder).rstrip('/')}/", f"{str(folder).rstrip('/')}0"
+        self._conn.execute(
+            "UPDATE photo SET meta_version = 0 WHERE source_id = ? AND path >= ? AND path < ?", (source_id, low, high)
+        )
+        self._conn.commit()
+
+    def look_again(self, source_id: int, folder: Path, people: bool = False, tags: bool = False) -> None:
+        """Has faces found again, or tags worked out again, for every photo in this folder."""
+        low, high = f"{str(folder).rstrip('/')}/", f"{str(folder).rstrip('/')}0"
+        for column, on in (("faces_version", people), ("tags_version", tags)):
+            if on:
+                self._conn.execute(
+                    f"UPDATE photo SET {column} = 0 WHERE source_id = ? AND path >= ? AND path < ?",
+                    (source_id, low, high),
+                )
+        self._conn.commit()
+
     def indexed_paths(self, source_id: int | None) -> list[str]:
         rows = self._conn.execute(
             "SELECT path FROM photo WHERE status = 'indexed' AND source_id IS ?", (source_id,)
@@ -273,34 +328,6 @@ class PhotoRepository:
             copies = [replace(photo, path=p, filename=p.name) for p, _ in self.copies_of(photo.id)]
             result.append([photo, *copies])
         return result
-
-    def list_by_month(self, page: Page) -> list[tuple[str, list[Photo]]]:
-        rows = self._conn.execute(
-            """
-            SELECT * FROM photo
-            WHERE status = 'indexed'
-            ORDER BY taken_at DESC NULLS LAST
-            LIMIT ? OFFSET ?
-            """,
-            (page.limit, page.offset),
-        ).fetchall()
-        groups: dict[str, list[Photo]] = {}
-        order: list[str] = []
-        for row in rows:
-            photo = _row_to_photo(row)
-            key = photo.taken_at.strftime("%B %Y") if photo.taken_at else "Unknown Date"
-            if key not in groups:
-                groups[key] = []
-                order.append(key)
-            groups[key].append(photo)
-        return [(k, groups[k]) for k in order]
-
-    def embedding_counts(self) -> tuple[int, int]:
-        """Returns (embedded, total) over indexed photos. COUNT(embedding) counts non-NULL."""
-        row = self._conn.execute(
-            f"SELECT COUNT(embedding), COUNT(*) FROM photo WHERE {here()}"
-        ).fetchone()
-        return int(row[0]), int(row[1])
 
     def get_app_state(self, key: str) -> str | None:
         row = self._conn.execute(

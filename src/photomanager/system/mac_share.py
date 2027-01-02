@@ -54,6 +54,12 @@ def open_folder(folder: Path) -> None:
         subprocess.Popen(["open", str(folder)])
 
 
+def reveal_in_finder(path: Path) -> None:
+    """Opens a folder, or the folder of a file with the file selected."""
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(path)] if path.is_file() else ["open", str(path)])
+
+
 def _copy(urls: list[Any]) -> int:
     import AppKit
 

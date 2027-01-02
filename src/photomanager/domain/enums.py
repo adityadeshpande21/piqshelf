@@ -16,9 +16,10 @@ class TagSource(StrEnum):
 
 class JobKind(StrEnum):
     SCAN = "scan"
-    SYNC = "sync"
     IMPORT = "import"
-    EMBED = "embed"
+    LOOK = "look"  # what each photo shows, for tags and search by description
+    TAG = "tag"
+    EVENTS = "events"
     FACES = "faces"
     GROUP = "group"
     RENDER = "render"
@@ -30,12 +31,12 @@ class JobState(StrEnum):
     PAUSED = "paused"
     DONE = "done"
     ERROR = "error"
+    STOPPED = "stopped"
 
 
-class EmbedderState(StrEnum):
-    LOADING = "loading"
-    READY = "ready"
-    UNAVAILABLE = "unavailable"
+class ScanMode(StrEnum):
+    NEW = "new"  # new, changed, moved and missing photos
+    ALL = "all"  # the same, and every other photo is read again too
 
 
 class FitMode(StrEnum):

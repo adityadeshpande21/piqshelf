@@ -19,6 +19,42 @@ class Source:
     connected: bool = True
     unfinished: bool = False  # a scan is due or was cut short
     thumbs_on_mac: bool = False  # the drive can't be written to
+    color: int = 0  # which of the eight pastels marks it
+    auto_check: bool = True  # look for new photos at launch and when its drive is connected
+
+
+@dataclass(frozen=True)
+class Folder:
+    """A folder inside a source. `rel` ends with a slash; '' is the source itself."""
+
+    source_id: int
+    rel: str
+    photos: int = 0  # here and in every folder below
+    has_folders: bool = False
+
+    @property
+    def name(self) -> str:
+        return self.rel.rstrip("/").rsplit("/", 1)[-1]
+
+
+@dataclass(frozen=True)
+class ScanRun:
+    source_id: int
+    rel: str
+    started_at: datetime
+    finished_at: datetime | None
+    state: str
+    added: int
+    changed: int
+    missing: int
+    failed: int
+
+
+@dataclass(frozen=True)
+class ScanProblem:
+    path: Path
+    source_id: int | None
+    reason: str
 
 
 @dataclass
@@ -42,7 +78,6 @@ class Photo:
     favorite: bool = False
     source_id: int | None = None
     indexed_at: datetime | None = None
-    embedding: bytes | None = None
 
 
 @dataclass
@@ -50,6 +85,12 @@ class Tag:
     id: int
     name: str
     name_lower: str
+    other_name: str | None = None  # in Marathi
+    grouping: str | None = None  # None: made by the user
+    phrases: tuple[str, ...] = ()  # how the tag is described to the picture model
+    looked_for: bool = False  # PiqShelf adds it by itself
+    cutoff: float | None = None  # None: the usual certainty
+    level: str | None = None  # the user wants "fewer" or "more" photos than usual
 
 
 @dataclass

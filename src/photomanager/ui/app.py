@@ -1,232 +1,85 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
 
-from nicegui import run, ui
+from nicegui import app, run, ui
 
-from photomanager.domain.enums import EmbedderState
-from photomanager.domain.faces import Person
-from photomanager.services import lifecycle as svc
 from photomanager.services import sources as sources_svc
 from photomanager.services.context import create_context
-from photomanager.ui import theme
-from photomanager.ui.pages.albums import render_albums
-from photomanager.ui.pages.grid import render_grid
-from photomanager.ui.pages.onboarding import render_onboarding
-from photomanager.ui.pages.people import render_people, render_person
-from photomanager.ui.pages.print_albums import render_print_albums
-from photomanager.ui.pages.print_canvas import render_print_canvas
-from photomanager.ui.pages.settings import render_settings
-from photomanager.ui.pages.share import render_share
-
-_SIDEBAR_WIDTH = 212
+from photomanager.ui import media, theme
+from photomanager.ui.pages import (
+    albums,
+    events,
+    people,
+    photos,
+    print_albums,
+    settings,
+    share,
+    tags,
+    welcome,
+)
+from photomanager.ui.shell import Place, Shell
 
 try:
     APP_VERSION = version("piqshelf")
 except PackageNotFoundError:
     APP_VERSION = "dev"
 
+PAGES: dict[str, Callable[..., None]] = {
+    "photos": photos.all_photos,
+    "folder": photos.folder,
+    "events": events.events,
+    "event": events.event,
+    "people": people.people,
+    "person": people.person,
+    "tags": tags.tags,
+    "tag": tags.tag,
+    "albums": albums.albums,
+    "album": albums.album,
+    "prints": print_albums.prints,
+    "print": print_albums.print_canvas,
+    "settings": settings.settings,
+    "welcome": welcome.welcome,
+    "share": share.share,
+}
+
 
 def main() -> None:
     ctx = create_context()
-    ctx.warm_up_embedder()
+    media.install(ctx)
+    checked = [False]
 
     @ui.page("/")
     def index() -> None:
         theme.apply()
-        ui.add_head_html(
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        )
-        dark_mode_el = ui.dark_mode(ctx.settings.dark_mode)
+        shell = Shell(ctx, ui.dark_mode(ctx.settings.dark_mode))
+        shell.pages = PAGES
+        shell.load()
+        if not checked[0]:
+            checked[0] = True
+            ctx.work.check()  # new photos since last time, and work that was cut short
+        shell.go(Place.read(ctx.settings.last_place) if shell.sources() else Place("welcome"), remember=False)
 
-        root = ui.row().classes("w-full no-wrap gap-0").style(
-            "min-height: 100vh; margin: 0"
-        )
+        async def drives() -> None:
+            """Notices drives that come and go."""
+            if await run.io_bound(sources_svc.refresh, ctx.settings, ctx.monitor):
+                ctx.work.check()
+                await shell.refresh()
+                if shell.place.kind in ("photos", "folder", "event", "person", "tag", "album"):
+                    shell.again()
 
-        def nav_item(icon: str, label: str, active: bool, on_click: Callable[[], None]) -> None:
-            row_classes = "pm-nav-item items-center gap-2 w-full cursor-pointer"
-            if active:
-                row_classes += " active"
-            with ui.row().classes(row_classes).style("padding: 8px 10px").on(
-                "click", lambda: on_click()
-            ):
-                ui.icon(icon, size="xs")
-                ui.label(label)
+        ui.timer(2.0, drives)
 
-        def render_chrome(active: str) -> ui.column:
-            """Persistent sidebar + a content pane; returns the content pane to render into."""
-            with root:
-                with ui.column().classes("shrink-0 gap-1").style(
-                    f"width: {_SIDEBAR_WIDTH}px; background: var(--pm-sidebar-bg); "
-                    "border-right: 1px solid var(--pm-border); height: 100vh; "
-                    "padding: 18px 10px; overflow-y: auto"
-                ):
-                    with ui.row().classes("items-center gap-2").style(
-                        "padding: 8px 10px 18px"
-                    ):
-                        ui.element("div").style(
-                            "width: 26px; height: 26px; border-radius: 8px; "
-                            "background: linear-gradient(180deg, var(--pm-accent-hi), var(--pm-accent)); "
-                            "box-shadow: var(--shadow-accent)"
-                        )
-                        ui.label("PiqShelf").classes("pm-heading")
-                        ui.label(f"v{APP_VERSION}").classes("pm-micro").style(
-                            "color: var(--pm-text-muted)"
-                        )
-
-                    nav_item("photo_library", "Library", active == "library", show_grid)
-                    nav_item("groups", "People", active == "people", show_people)
-                    nav_item("photo_album", "Albums", active == "albums", show_albums)
-                    nav_item(
-                        "local_printshop", "Print albums", active == "print", show_print_albums
-                    )
-                    nav_item("settings", "Settings", active == "settings", show_settings)
-
-                    ui.space()
-
-                    with ui.row().classes("pm-status-card items-center gap-2").style(
-                        "padding: 8px 10px; margin: 0 4px"
-                    ):
-                        ui.element("div").classes("pm-status-dot")
-                        ui.label("Synced").classes("pm-caption")
-
-                    ai_status_row = ui.row().classes("pm-status-card items-center gap-2").style(
-                        "padding: 8px 10px; margin: 4px 4px 0"
-                    )
-                    with ai_status_row:
-                        ai_dot = ui.element("div").classes("pm-status-dot accent")
-                        ai_label = ui.label("AI loading…").classes("pm-caption")
-
-                        def _refresh_ai_status() -> None:
-                            state = ctx.embedder_state
-                            if state == EmbedderState.READY:
-                                ai_label.set_text("AI ready")
-                                ai_dot.classes(remove="accent")
-                                ai_dot.style("background: var(--pm-ok)")
-                            elif state == EmbedderState.UNAVAILABLE:
-                                ai_label.set_text("AI unavailable")
-                                ai_dot.classes(remove="accent")
-                                ai_dot.style("background: var(--pm-text-muted)")
-                                if ctx.embedder_error:
-                                    ai_status_row.tooltip(ctx.embedder_error)
-                            else:
-                                ai_label.set_text("AI loading…")
-
-                        _refresh_ai_status()
-                        # Timer lives inside the sidebar column, so it's cleaned up
-                        # whenever the chrome re-renders on page switch.
-                        ui.timer(1.0, _refresh_ai_status)
-
-                content = ui.column().classes("flex-1 min-w-0 gap-0").style(
-                    "background: var(--pm-bg); height: 100vh; overflow-y: auto"
-                )
-            return content
-
-        on_library = [False]
-
-        def show_grid() -> None:
-            root.clear()
-            on_library[0] = True
-            content = render_chrome("library")
-            with content:
-                render_grid(ctx, on_share=lambda ids: show_share(None, ids))
-
-        def show_people() -> None:
-            root.clear()
-            on_library[0] = False
-            content = render_chrome("people")
-            with content:
-                render_people(ctx, on_open=show_person)
-
-        def show_person(person_id: int) -> None:
-            root.clear()
-            on_library[0] = False
-            content = render_chrome("people")
-            with content:
-                render_person(
-                    person_id, ctx, on_back=show_people, on_open=show_person, on_share=show_share
-                )
-
-        def show_share(person: Person | None, photo_ids: list[int] | None = None) -> None:
-            root.clear()
-            on_library[0] = False
-            content = render_chrome("people" if person else "library")
-            with content:
-                render_share(
-                    ctx,
-                    on_back=(lambda: show_person(person.id)) if person else show_grid,
-                    person=person,
-                    photo_ids=photo_ids,
-                )
-
-        def show_albums() -> None:
-            root.clear()
-            on_library[0] = False
-            content = render_chrome("albums")
-            with content:
-                render_albums(
-                    ctx, on_back=show_grid, on_open_print_canvas=show_print_canvas
-                )
-
-        def show_print_albums() -> None:
-            root.clear()
-            on_library[0] = False
-            content = render_chrome("print")
-            with content:
-                render_print_albums(ctx, on_back=show_grid, on_open=show_print_canvas)
-
-        def show_print_canvas(print_album_id: int) -> None:
-            root.clear()
-            on_library[0] = False
-            content = render_chrome("print")
-            with content:
-                render_print_canvas(print_album_id, ctx, on_back=show_print_albums)
-
-        def show_settings() -> None:
-            root.clear()
-            on_library[0] = False
-            content = render_chrome("settings")
-            with content:
-                render_settings(
-                    ctx,
-                    dark_mode_el,
-                    on_back=show_grid,
-                    on_no_folders=show_onboarding,
-                )
-
-        def show_onboarding() -> None:
-            root.clear()
-            on_library[0] = False
-            with root:
-                render_onboarding(ctx, on_done=show_grid)
-
-        def resume() -> None:
-            svc.resume_pending(
-                ctx.settings, ctx.write_repo(), ctx.tagger, ctx.runner, ctx.face_finder
-            )
-
-        if sources_svc.list_folders(ctx.settings):
-            resume()
-            show_grid()
-        else:
-            show_onboarding()
-
-        async def check_drives() -> None:
-            """Notices drives that come and go. Runs on the UI's own timer, so it may redraw."""
-            if not await run.io_bound(sources_svc.refresh, ctx.settings, ctx.monitor):
-                return
-            resume()
-            if on_library[0]:
-                show_grid()
-
-        ui.timer(2.0, check_drives)
-
+    app.on_shutdown(lambda: ctx.runner.stop_all(wait=3.0))
     ui.run(
         native=True,
-        window_size=(1280, 800),
-        title=f"PiqShelf v{APP_VERSION}",
+        window_size=(1360, 860),
+        title="PiqShelf",
         reload=False,
+        reconnect_timeout=30,
+        show_welcome_message=os.environ.get("PIQSHELF_DEBUG") == "1",
     )
 
 

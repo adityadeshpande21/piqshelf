@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from photomanager.ai.null_provider import NullTagger
 from photomanager.config.settings import Settings
 from photomanager.data.connection import get_write_connection
 from photomanager.data.people_repository import PeopleRepository
@@ -47,7 +46,7 @@ class Library:
         path = self.root / name
         path.parent.mkdir(exist_ok=True)
         img.save(path, exif=exif, comment=name, xmp=b"<x>Aai at home, Pune</x>")
-        photo = process_file(path, self.photos, NullTagger(), self.settings, self.conn)
+        photo = process_file(path, self.photos, self.settings)
         self.people.record([(photo.id, [FoundFace(0.1, 0.1, 0.2, 0.2, 0.9, 100, 0, bytes(256))])])
         self.people.assign(self.people.faces_in(photo.id)[0].id, person or self.aai)
         return photo.id
