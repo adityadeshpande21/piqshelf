@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from photomanager.domain.enums import PhotoStatus
+from photomanager.domain.enums import FitMode, PhotoStatus
 
 
 @dataclass
@@ -41,6 +41,42 @@ class Album:
     id: int
     name: str
     created_at: datetime
+
+
+@dataclass
+class PrintAlbum:
+    id: int
+    name: str
+    source_album_id: int | None
+    paper_size: str
+    cut_guides: bool
+    created_at: datetime
+    updated_at: datetime
+    border_width_mm: float = 0.0
+    border_color: str = "#FFFFFF"
+    render_fingerprint: str | None = None
+    last_viewed_page: int | None = None
+
+
+@dataclass
+class PrintPage:
+    id: int
+    print_album_id: int
+    position: int
+    template_id: str
+
+
+@dataclass
+class Placement:
+    id: int
+    page_id: int
+    slot_index: int
+    photo_id: int
+    fit_mode: FitMode = FitMode.FILL
+    rotation: int = 0
+    pan_x: float = 0.5
+    pan_y: float = 0.5
+    zoom: float = 1.0
 
 
 @dataclass

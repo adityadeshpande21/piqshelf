@@ -33,6 +33,7 @@ def choose_source(path: Path, settings: Settings) -> None:
 
     settings.photoindex_dir.mkdir(parents=True, exist_ok=True)
     settings.thumbs_dir.mkdir(parents=True, exist_ok=True)
+    settings.prints_dir.mkdir(parents=True, exist_ok=True)
 
     conn = get_write_connection(settings.db_path)
     ensure_schema(conn)
