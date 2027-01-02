@@ -18,6 +18,10 @@ class Settings:
         return Path.home() / "Library" / "Application Support" / "PiqShelf"
 
     @property
+    def outbox_dir(self) -> Path:
+        return Path.home() / "Library" / "Caches" / "PiqShelf" / "Sharing"
+
+    @property
     def config_file(self) -> Path:
         return self.app_data_dir / "config.json"
 

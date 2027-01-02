@@ -12,6 +12,7 @@ from photomanager.data.people_repository import PeopleRepository
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.data.print_repository import PrintAlbumRepository
 from photomanager.data.schema import ensure_schema
+from photomanager.data.share_repository import ShareRepository
 from photomanager.data.tag_repository import TagRepository
 from photomanager.domain.enums import EmbedderState
 from photomanager.search.semantic import SemanticSearcher
@@ -76,6 +77,10 @@ class AppContext:
     def people_repo(self, repo: PhotoRepository | None = None) -> PeopleRepository:
         conn = repo._conn if repo else get_write_connection(self.settings.db_path)
         return PeopleRepository(conn)
+
+    def share_repo(self, repo: PhotoRepository | None = None) -> ShareRepository:
+        conn = repo._conn if repo else get_write_connection(self.settings.db_path)
+        return ShareRepository(conn)
 
     def searcher(self) -> SemanticSearcher:
         """Lazily built on first semantic query and cached. Call invalidate_searcher()

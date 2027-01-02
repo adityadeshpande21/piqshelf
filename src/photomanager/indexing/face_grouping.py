@@ -21,7 +21,7 @@ SURE, MAYBE = 0.55, 0.42  # the same person; worth asking about
 YOUNG, MAYBE_YOUNG = 0.65, 0.50
 ASIDE, SIDE_VIEW = 0.68, 0.35
 LEAST = 3  # a group needs this many photos before the user is asked about it
-NEAREST = 20
+NEAREST, SAMPLE, REFERENCES = 20, 200, 300
 
 Floats = NDArray[np.float32]
 Ints = NDArray[np.int64]
@@ -35,24 +35,37 @@ def looks_young(vectors: Floats) -> NDArray[np.bool_]:
 
 
 def _pairs(
-    vectors: Floats, limit: float, tick: Callable[[int, int], None]
+    vectors: Floats, rows: Ints, columns: Ints, limit: float, tick: Callable[[int, int], None]
 ) -> tuple[Ints, Ints, Floats]:
-    """(a, b, similarity) for up to NEAREST look-alikes of every face, closest first."""
-    n, step = len(vectors), 512
+    """(a, b, similarity) for up to NEAREST look-alikes of every face in `rows`, looked for
+    among `columns`.
+
+    Someone with thousands of photos has thousands of look-alikes per face. Those are thinned
+    to an even sample of SAMPLE before the closest are picked, which changes nothing for
+    smaller groups and keeps a million faces manageable.
+    """
+    step, others = 512, vectors[columns]
 
     def block(start: int) -> tuple[Ints, Ints, Floats]:
-        similarity = vectors[start : start + step] @ vectors.T
-        rows = np.arange(len(similarity))
-        similarity[rows, start + rows] = -1
-        a, b = np.nonzero(similarity > limit)
+        here = rows[start : start + step]
+        similarity = vectors[here] @ others.T
+        hit = np.flatnonzero(similarity > limit)
+        a, b = hit // len(others), hit % len(others)
+        count = np.bincount(a, minlength=len(here))
+        if len(a) and count.max() > SAMPLE:
+            place = np.arange(len(a)) - (np.cumsum(count) - count)[a]
+            every = np.ceil(count / SAMPLE).astype(np.int64)[a]
+            thin = place % every == 0
+            a, b = a[thin], b[thin]
         how = similarity[a, b]
+        other = here[a] != columns[b]  # a face is not its own look-alike
+        a, b, how = a[other], b[other], how[other]
         order = np.lexsort((-how, a))
         a, b, how = a[order], b[order], how[order]
-        rank = np.arange(len(a)) - np.searchsorted(a, a)
-        keep = rank < NEAREST
-        return a[keep].astype(np.int64) + start, b[keep].astype(np.int64), how[keep]
+        keep = np.arange(len(a)) - np.searchsorted(a, a) < NEAREST
+        return here[a[keep]], columns[b[keep]], how[keep]
 
-    out = []
+    out, n = [], len(rows)
     with ThreadPoolExecutor(max(1, min(4, (os.cpu_count() or 2) // 2))) as pool:
         for i, part in enumerate(pool.map(block, range(0, n, step))):
             out.append(part)
@@ -62,6 +75,18 @@ def _pairs(
         np.concatenate([p[1] for p in out]),
         np.concatenate([p[2] for p in out]),
     )
+
+
+def _references(person_ids: Ints) -> Ints:
+    """Up to REFERENCES faces of every known person, spread evenly over all of theirs. New
+    faces are compared with these instead of with everything."""
+    known = np.flatnonzero(person_ids > 0)
+    known = known[np.argsort(person_ids[known], kind="stable")]
+    owner = person_ids[known]
+    first = np.searchsorted(owner, owner)
+    count = np.searchsorted(owner, owner, side="right") - first
+    every = np.ceil(count / REFERENCES).astype(np.int64)
+    return np.asarray(known[(np.arange(len(known)) - first) % every == 0], np.int64)
 
 
 def _spread(n: int, a: Ints, b: Ints, how: Floats, fixed: Ints, rounds: int = 40) -> Ints:
@@ -100,17 +125,23 @@ def group_faces(
     turns: Floats,
     vectors: Floats,
     refused: set[tuple[int, int]],
+    only: NDArray[np.bool_] | None = None,
     tick: Callable[[int, int], None] = lambda *_: None,
 ) -> Grouping:
     """Adds new faces to people the user already named, and gathers the rest into groups.
 
     `person_ids` is 0 for faces that belong to nobody yet. `refused` holds the (face, person)
-    pairs the user said no to. Faces that already have a person never move.
+    pairs the user said no to. Faces that already have a person never move. With `only`, just
+    those faces are placed: quick, for a few new photos in a large library.
     """
     n = len(face_ids)
     if n < 2:
         return Grouping()
-    a, b, how = _pairs(vectors, SURE, tick)
+    free = np.flatnonzero((person_ids == 0) & (True if only is None else only))
+    if not len(free):
+        return Grouping()
+    columns = np.concatenate([free, _references(person_ids)])
+    a, b, how = _pairs(vectors, free, columns, SURE, tick)
     child, aside = looks_young(vectors), turns > SIDE_VIEW
     need = np.full(len(a), SURE, np.float32)
     need[child[a] | child[b]] = YOUNG
@@ -130,7 +161,7 @@ def group_faces(
     taken = {(int(p), int(f)) for p, f in zip(person_ids, photo_ids, strict=True) if p}
     out, loose = Grouping(), dict[int, list[int]]()
     for i in map(int, np.argsort(-best, kind="stable")):
-        if person_ids[i]:
+        if person_ids[i] or (only is not None and not only[i]):
             continue
         person = owner.get(int(label[i]))
         if person is None:

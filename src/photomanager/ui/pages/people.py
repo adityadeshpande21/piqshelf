@@ -41,14 +41,12 @@ def render_people(ctx: AppContext, on_open: Callable[[int], None]) -> None:
         body = ui.column().classes("w-full p-6 gap-8")
 
     async def draw() -> None:
-        named, groups = people.named(), people.unnamed(shown[0])
+        page = await run.io_bound(people_svc.people_page, ctx.settings, shown[0], show_hidden[0])
+        if page is None:  # the app is closing
+            return
+        named, groups, hidden = page.named, page.groups, page.hidden
+        new, waiting, faces, pictures = page.new, page.waiting, page.faces, page.pictures
         names = [p.name for p in named if p.name]
-        waiting = people.unnamed_count()
-        hidden = people.hidden() if show_hidden[0] else []
-        faces = {g.id: people.sample_faces(g.id) for g in groups}
-        covers = [p.cover_face_id for p in (*named, *hidden) if p.cover_face_id]
-        wanted = [f for group in faces.values() for f in group] + covers
-        pictures = await run.io_bound(people_svc.face_pictures, wanted, ctx.settings) or {}
 
         body.clear()
         with body:
@@ -60,7 +58,7 @@ def render_people(ctx: AppContext, on_open: Callable[[int], None]) -> None:
                     ui.label("People you named").classes("pm-heading")
                     with ui.element("div").classes("pm-people-grid"):
                         for person in named:
-                            _card(person, pictures)
+                            _card(person, pictures, new.get(person.id, 0))
             if groups:
                 with ui.column().classes("w-full gap-4"):
                     with ui.column().classes("gap-1"):
@@ -124,7 +122,7 @@ def render_people(ctx: AppContext, on_open: Callable[[int], None]) -> None:
                 ui.button("Save", on_click=save)
             ui.button("Not someone I need", on_click=aside).classes(remove="pm-btn", add="pm-btn-sm")
 
-    def _card(person: Person, pictures: Pictures) -> None:
+    def _card(person: Person, pictures: Pictures, new: int) -> None:
         with ui.column().classes("pm-card cursor-pointer items-center p-4 gap-2").on(
             "click", lambda: on_open(person.id)
         ).props('role="button" tabindex="0"').on("keydown.enter", lambda: on_open(person.id)):
@@ -133,6 +131,8 @@ def render_people(ctx: AppContext, on_open: Callable[[int], None]) -> None:
                 "overflow-wrap: anywhere"
             )
             ui.label(_photos(person.photo_count)).classes("pm-caption")
+            if new:
+                ui.label(f"{new:,} new to share").classes("pm-badge-new")
 
     def _hidden_card(person: Person, pictures: Pictures) -> None:
         async def back() -> None:
@@ -183,6 +183,7 @@ def render_person(
     ctx: AppContext,
     on_back: Callable[[], None],
     on_open: Callable[[int], None],
+    on_share: Callable[[Person], None],
 ) -> None:
     """One person: their photos, plus the faces that might also be them."""
     from photomanager.search.filters import FilterSet, Page
@@ -229,8 +230,8 @@ def render_person(
         )
 
     with ui.column().classes("w-full min-h-screen gap-0").style("background: var(--pm-bg)"):
-        toolbar = ui.row().classes("w-full items-center px-6 py-3 gap-3").style(
-            "border-bottom: 1px solid var(--pm-border); min-height: 62px"
+        toolbar = ui.row().classes("pm-sticky w-full items-center px-6 py-3 gap-3").style(
+            "min-height: 62px"
         )
         ProgressBanner(ctx.runner)
         maybe = ui.column().classes("w-full px-6 pt-5 gap-3")
@@ -260,6 +261,12 @@ def render_person(
                 theme.icon_button("person_off", on_click=forget, tooltip="Remove the name")
                 ui.space()
                 theme.ghost_button("Select", on_click=lambda: grid_ref[0].enter_select_mode())
+                new = ctx.share_repo(repo).new_counts().get(person_id)
+                ui.button(
+                    "Share" if new is None else f"Share {new:,} new" if new else "Share again",
+                    icon="ios_share",
+                    on_click=lambda: on_share(person),
+                )
 
         def refresh() -> None:
             grid_ref[0].refresh()

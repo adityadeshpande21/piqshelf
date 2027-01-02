@@ -114,6 +114,15 @@ CREATE TABLE IF NOT EXISTS not_person (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_not_person ON not_person(person_id);
 
+-- Photos already sent to a person, so that next time only the new ones are offered.
+CREATE TABLE IF NOT EXISTS shared_photo (
+    person_id INTEGER NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+    photo_id  INTEGER NOT NULL REFERENCES photo(id)  ON DELETE CASCADE,
+    sent_at   INTEGER NOT NULL,
+    PRIMARY KEY (person_id, photo_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_shared_photo ON shared_photo(photo_id);
+
 CREATE TABLE IF NOT EXISTS app_state (
     key   TEXT PRIMARY KEY,
     value TEXT

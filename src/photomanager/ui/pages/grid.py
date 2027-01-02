@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 
 from nicegui import ui
@@ -13,7 +14,7 @@ from photomanager.ui.components.photo_grid import PhotoGrid
 from photomanager.ui.components.progress_banner import ProgressBanner
 
 
-def render_grid(ctx: AppContext) -> None:
+def render_grid(ctx: AppContext, on_share: Callable[[list[int]], None] | None = None) -> None:
     repo = ctx.read_repo()
     write_repo = ctx.write_repo()
     tag_repo = ctx.tag_repo(write_repo)
@@ -66,6 +67,8 @@ def render_grid(ctx: AppContext) -> None:
             "pm-bulk-bar w-full items-center gap-2 px-3 py-1"
         ):
             ui.label(f"{len(selected)} selected").classes("pm-body-strong")
+            if on_share is not None:
+                theme.ghost_button("Share", on_click=lambda: on_share(list(selected)))
             theme.ghost_button("Tag", on_click=lambda: _open_bulk_tag(selected))
             theme.ghost_button("Favorite", on_click=lambda: _bulk_favorite(selected))
             theme.ghost_button(

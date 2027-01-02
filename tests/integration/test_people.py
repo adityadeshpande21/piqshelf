@@ -249,3 +249,24 @@ def test_library_from_before_people(tmp_path: Path) -> None:
     assert PeopleRepository(conn).unseen_count() == 1
     assert PhotoRepository(conn).outdated_count() == 1
     assert PhotoRepository(conn).get(1).favorite  # type: ignore[union-attr]
+
+
+def test_few_new_photos_in_a_large_library(lib: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    """New faces join people and unnamed groups, and nothing that exists is rebuilt."""
+    lib.sync()
+    aai = lib.call("aai", "Aai")
+    [baba] = lib.people.unnamed(10)
+    monkeypatch.setattr("photomanager.indexing.face_pipeline._LARGE", 5)
+    monkeypatch.setattr("photomanager.indexing.face_pipeline._FEW", 0.5)
+    photo(lib.root / "both-new.jpg", AAI, BABA)
+    lib.sync()
+    assert "both-new.jpg" in lib.names(aai)
+    assert [(g.id, g.photo_count) for g in lib.people.unnamed(10)] == [(baba.id, 6)]
+
+    # when many have come in, everything is sorted again
+    monkeypatch.setattr("photomanager.indexing.face_pipeline._FEW", 0.1)
+    photo(lib.root / "baba-new.jpg", BABA)
+    lib.sync()
+    [again] = lib.people.unnamed(10)
+    assert again.id != baba.id and again.photo_count == 7
+    assert "both-new.jpg" in lib.names(aai)

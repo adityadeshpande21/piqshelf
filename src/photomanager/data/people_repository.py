@@ -88,9 +88,20 @@ class PeopleRepository:
             np.frombuffer(b"".join(vectors), np.float16).reshape(n, 128).astype(np.float32),
         )
 
-    def load_groupable(self) -> FaceTable:
-        """Faces good enough to compare. Members of unnamed groups count as free."""
+    def newest_face(self) -> int:
+        return int(self._conn.execute("SELECT IFNULL(MAX(id), 0) FROM face").fetchone()[0])
+
+    def faces_since(self, face_id: int) -> tuple[int, int]:
+        """(faces newer than this one, faces in all)"""
+        row = self._conn.execute("SELECT COUNT(*), IFNULL(SUM(id > ?), 0) FROM face", (face_id,)).fetchone()
+        return int(row[1]), int(row[0])
+
+    def load_groupable(self, keep_groups: bool = False) -> FaceTable:
+        """Faces good enough to compare. Members of unnamed groups count as free, unless
+        those groups should stay as they are."""
         table = self._table(f"(({_USABLE}) OR f.person_id IS NOT NULL)")
+        if keep_groups:
+            return table
         kept = {
             r[0] for r in self._conn.execute("SELECT id FROM person WHERE name IS NOT NULL OR hidden = 1")
         }
@@ -101,10 +112,11 @@ class PeopleRepository:
     def refused(self) -> set[tuple[int, int]]:
         return {(r[0], r[1]) for r in self._conn.execute("SELECT face_id, person_id FROM not_person")}
 
-    def apply_grouping(self, grouping: Grouping) -> None:
+    def apply_grouping(self, grouping: Grouping, keep_groups: bool = False) -> None:
         now = int(datetime.now(tz=UTC).timestamp())
         with self._conn:
-            self._conn.execute("DELETE FROM person WHERE name IS NULL AND hidden = 0")
+            if not keep_groups:
+                self._conn.execute("DELETE FROM person WHERE name IS NULL AND hidden = 0")
             self._conn.executemany(
                 # The user may have named or corrected something while this was running.
                 "UPDATE face SET person_id = ?1, sure = 0 WHERE id = ?2 AND person_id IS NULL "
@@ -125,10 +137,9 @@ class PeopleRepository:
 
     def _people(self, where: str, order: str, limit: int = -1, offset: int = 0) -> list[Person]:
         rows = self._conn.execute(
-            "SELECT q.id, q.name, q.hidden, COUNT(DISTINCT f.photo_id) AS n, "
-            "(SELECT c.id FROM face c JOIN photo cp ON cp.id = c.photo_id WHERE c.person_id = q.id "
-            " AND cp.status = 'indexed' ORDER BY c.score * MIN(c.px, 160) * (1 - MIN(IFNULL(c.turn, 0), .9)) DESC "
-            " LIMIT 1) AS cover "
+            # SQLite takes f.id from the row that holds the maximum: the clearest face.
+            "SELECT q.id, q.name, q.hidden, COUNT(*) AS n, f.id AS cover, "
+            "MAX(f.score * MIN(f.px, 160) * (1 - MIN(IFNULL(f.turn, 0), .9))) "
             "FROM person q JOIN face f ON f.person_id = q.id JOIN photo p ON p.id = f.photo_id "
             f"WHERE p.status = 'indexed' AND {where} GROUP BY q.id ORDER BY {order} LIMIT ? OFFSET ?",
             (limit, offset),
@@ -143,9 +154,9 @@ class PeopleRepository:
 
     def unnamed_count(self) -> int:
         row = self._conn.execute(
-            "SELECT COUNT(DISTINCT q.id) FROM person q JOIN face f ON f.person_id = q.id "
-            "JOIN photo p ON p.id = f.photo_id "
-            "WHERE q.name IS NULL AND q.hidden = 0 AND p.status = 'indexed'"
+            "SELECT COUNT(*) FROM person q WHERE q.name IS NULL AND q.hidden = 0 AND EXISTS("
+            "SELECT 1 FROM face f JOIN photo p ON p.id = f.photo_id "
+            "WHERE f.person_id = q.id AND p.status = 'indexed')"
         ).fetchone()
         return int(row[0])
 
@@ -244,6 +255,11 @@ class PeopleRepository:
             self._conn.execute(
                 "INSERT OR IGNORE INTO not_person(face_id, person_id) "
                 "SELECT face_id, ? FROM not_person WHERE person_id = ?",
+                (into, person_id),
+            )
+            self._conn.execute(
+                "INSERT OR IGNORE INTO shared_photo(person_id, photo_id, sent_at) "
+                "SELECT ?, photo_id, sent_at FROM shared_photo WHERE person_id = ?",
                 (into, person_id),
             )
             self._conn.execute("UPDATE person SET hidden = 0 WHERE id = ?", (into,))

@@ -15,6 +15,7 @@ from photomanager.config.settings import Settings
 from photomanager.data.connection import get_read_connection, get_write_connection
 from photomanager.data.people_repository import PeopleRepository
 from photomanager.data.photo_repository import PhotoRepository
+from photomanager.data.share_repository import ShareRepository
 from photomanager.domain.entities import Photo
 from photomanager.domain.enums import JobKind
 from photomanager.domain.faces import Face, Person
@@ -35,6 +36,19 @@ class Suggestions:
 
     faces: list[int]
     groups: list[Person]
+
+
+@dataclass
+class PeoplePage:
+    """Everything the People page shows."""
+
+    named: list[Person]
+    groups: list[Person]
+    hidden: list[Person]
+    waiting: int  # unnamed groups in all
+    new: dict[int, int]  # photos each person hasn't been sent yet
+    faces: dict[int, list[int]]  # a few faces of each unnamed group
+    pictures: dict[int, Path]
 
 
 # ---- finding ----
@@ -62,7 +76,7 @@ def people_job(settings: Settings, finder: FaceProvider) -> Job:
                 run_face_pass(settings.source_path, people, finder, progress, pause_event)
             if state.get_app_state(FACES_STALE_KEY):
                 progress.kind = JobKind.GROUP
-                run_grouping(people, progress)
+                run_grouping(people, state, progress)
                 state.set_app_state(FACES_STALE_KEY, "")
         finally:
             conn.close()
@@ -156,6 +170,29 @@ def suggestions(person_id: int, people: PeopleRepository, limit: int = 24) -> Su
 
 
 # ---- reading ----
+
+
+def people_page(settings: Settings, groups: int, with_hidden: bool) -> PeoplePage:
+    """Safe to call from a worker thread: it uses its own connection."""
+    conn = get_read_connection(settings.db_path)
+    try:
+        people = PeopleRepository(conn)
+        page = PeoplePage(
+            named=people.named(),
+            groups=people.unnamed(groups),
+            hidden=people.hidden() if with_hidden else [],
+            waiting=people.unnamed_count(),
+            new=ShareRepository(conn).new_counts(),
+            faces={},
+            pictures={},
+        )
+        page.faces = {g.id: people.sample_faces(g.id) for g in page.groups}
+    finally:
+        conn.close()
+    covers = [p.cover_face_id for p in (*page.named, *page.hidden) if p.cover_face_id]
+    samples = [face for faces in page.faces.values() for face in faces]
+    page.pictures = face_pictures([*samples, *covers], settings)
+    return page
 
 
 def person_photos(person_id: int, page: Page, people: PeopleRepository) -> tuple[list[Photo], int]:

@@ -6,6 +6,7 @@ from importlib.metadata import PackageNotFoundError, version
 from nicegui import ui
 
 from photomanager.domain.enums import EmbedderState
+from photomanager.domain.faces import Person
 from photomanager.services import lifecycle as svc
 from photomanager.services.context import create_context
 from photomanager.ui import theme
@@ -17,6 +18,7 @@ from photomanager.ui.pages.print_albums import render_print_albums
 from photomanager.ui.pages.print_canvas import render_print_canvas
 from photomanager.ui.pages.reconnect import render_reconnect
 from photomanager.ui.pages.settings import render_settings
+from photomanager.ui.pages.share import render_share
 
 _SIDEBAR_WIDTH = 212
 
@@ -125,7 +127,7 @@ def main() -> None:
             root.clear()
             content = render_chrome("library")
             with content:
-                render_grid(ctx)
+                render_grid(ctx, on_share=lambda ids: show_share(None, ids))
 
         def show_people() -> None:
             root.clear()
@@ -137,7 +139,20 @@ def main() -> None:
             root.clear()
             content = render_chrome("people")
             with content:
-                render_person(person_id, ctx, on_back=show_people, on_open=show_person)
+                render_person(
+                    person_id, ctx, on_back=show_people, on_open=show_person, on_share=show_share
+                )
+
+        def show_share(person: Person | None, photo_ids: list[int] | None = None) -> None:
+            root.clear()
+            content = render_chrome("people" if person else "library")
+            with content:
+                render_share(
+                    ctx,
+                    on_back=(lambda: show_person(person.id)) if person else show_grid,
+                    person=person,
+                    photo_ids=photo_ids,
+                )
 
         def show_albums() -> None:
             root.clear()
@@ -210,19 +225,19 @@ def main() -> None:
             else:
                 rebuild_index_and_show_grid()
 
-        was_connected = [ctx.monitor.is_connected()]
+        # The folder and whether it was there last time; a newly chosen folder is no reconnection.
+        last_seen = [(ctx.settings.source_path, ctx.monitor.is_connected())]
 
         def check_source() -> None:
             """Runs on the UI's own timer (not a thread) so it may redraw the page."""
-            if ctx.settings.source_path is None:
+            source, connected = ctx.settings.source_path, ctx.monitor.is_connected()
+            before, last_seen[0] = last_seen[0], (source, connected)
+            if source is None or before[0] != source or before[1] == connected:
                 return
-            connected = ctx.monitor.is_connected()
-            if connected != was_connected[0]:
-                was_connected[0] = connected
-                if connected:
-                    on_reconnected()
-                else:
-                    show_reconnect()
+            if connected:
+                on_reconnected()
+            else:
+                show_reconnect()
 
         ui.timer(2.0, check_source)
 

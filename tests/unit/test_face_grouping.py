@@ -78,3 +78,24 @@ def test_closeness_uses_the_best_matches() -> None:
     mine = np.eye(5, 128, dtype=np.float32)
     score = closeness(np.stack([mine[:3].sum(0) / 3**0.5, mine[4] * 0 - mine[0]]), mine)
     assert score[0] > 0.5 and score[1] < 0.1
+
+
+def test_someone_with_very_many_photos(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Thinning the matches of a large group must not split it or mix it with others."""
+    args, who = setup(monkeypatch, counts=(1500, 40, 700, 5))
+    out = group_faces(**args)
+    assert sorted(len(g) for g in out.groups) == [5, 40, 700, 1500]
+    for group in out.groups:
+        assert len({who[i - 1] for i in group}) == 1
+
+    args["person_ids"][:1490] = 77  # most of them are named: only a sample is compared
+    out = group_faces(**args)
+    assert sorted(out.known) == [(77, i) for i in range(1491, 1501)]
+    assert sorted(len(g) for g in out.groups) == [5, 40, 700]
+
+
+def test_everyone_is_named_already(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    args, who = setup(monkeypatch)
+    args["person_ids"][:] = who + 1
+    out = group_faces(**args)
+    assert out.known == [] and out.groups == []

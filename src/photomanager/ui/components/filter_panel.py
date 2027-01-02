@@ -37,7 +37,7 @@ class FilterPanel:
                 "Favorites",
                 icon="favorite",
                 selectable=True,
-                on_value_change=self._toggle_favorites,
+                on_selection_change=self._toggle_favorites,
             )
             self._render_semantic_input()
             self._count_label = ui.label("").classes("pm-caption ml-2")

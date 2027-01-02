@@ -8,13 +8,16 @@ from pathlib import Path
 
 from photomanager.ai.face_provider import SIDE
 from photomanager.ai.protocols import FaceProvider
+from photomanager.config.constants import FACES_SORTED_KEY
 from photomanager.data.people_repository import PeopleRepository
+from photomanager.data.photo_repository import PhotoRepository
 from photomanager.domain.faces import FoundFace
 from photomanager.domain.jobs import JobProgress
 from photomanager.indexing.face_grouping import group_faces
 from photomanager.system.images import open_upright
 
 _BATCH = 64
+_LARGE, _FEW = 50_000, 0.05  # when placing only the new faces is worth it
 
 
 def run_face_pass(
@@ -57,19 +60,27 @@ def run_face_pass(
             progress.eta_seconds = elapsed / progress.done * max(0, (progress.total or 0) - progress.done)
 
 
-def run_grouping(people: PeopleRepository, progress: JobProgress) -> None:
-    """Sorts all faces into people. Named and hidden people keep every face they have; only
-    the groups nobody has named are rebuilt."""
+def run_grouping(people: PeopleRepository, state: PhotoRepository, progress: JobProgress) -> None:
+    """Sorts faces into people. Named and hidden people keep every face they have.
+
+    Normally all groups without a name are rebuilt. In a large library that takes a while, so
+    a few new photos are only placed with the people and groups that exist; once enough of
+    them have come in, everything is sorted again.
+    """
     progress.eta_seconds = None
     progress.current_file = "grouping"
-    faces = people.load_groupable()
+    placed, sorted_to = (int(n) for n in (state.get_app_state(FACES_SORTED_KEY) or "0,0").split(","))
+    new, total = people.faces_since(sorted_to)
+    quick = bool(sorted_to) and total > _LARGE and new < total * _FEW
+    newest = people.newest_face()
+    faces = people.load_groupable(keep_groups=quick)
 
-    def tick(done: int, total: int) -> None:
-        progress.done, progress.total = done, total
+    def tick(done: int, of: int) -> None:
+        progress.done, progress.total = done, of
 
-    people.apply_grouping(
-        group_faces(
-            faces.face_ids, faces.photo_ids, faces.person_ids, faces.turns, faces.vectors,
-            people.refused(), tick,
-        )
+    grouping = group_faces(
+        faces.face_ids, faces.photo_ids, faces.person_ids, faces.turns, faces.vectors,
+        people.refused(), only=faces.face_ids > placed if quick else None, tick=tick,
     )
+    people.apply_grouping(grouping, keep_groups=quick)
+    state.set_app_state(FACES_SORTED_KEY, f"{newest},{sorted_to if quick else newest}")

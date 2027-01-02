@@ -209,16 +209,55 @@ _COMPONENTS = """
         transform: translateY(-2px);
         box-shadow: var(--shadow-lift);
     }
-    .pm-tile.selected {
-        box-shadow: inset 0 0 0 2px var(--pm-accent);
-    }
     .pm-tile.selected::after {
         content: "";
         position: absolute;
         inset: 0;
+        box-shadow: inset 0 0 0 3px var(--pm-accent);
         background: rgba(32, 44, 57, .12);
         border-radius: inherit;
         pointer-events: none;
+    }
+    .pm-tile.selected::before, .pm-tile.pm-choice::before {
+        content: "";
+        position: absolute;
+        z-index: 1;
+        top: 7px;
+        left: 7px;
+        width: 22px;
+        height: 22px;
+        border-radius: 999px;
+        border: 2px solid #fff;
+        background: rgba(32, 44, 57, .35);
+        pointer-events: none;
+    }
+    .pm-tile.selected::before {
+        content: "✓";
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #202C39;
+        background: var(--pm-accent);
+        font-size: 12px;
+        font-weight: 700;
+    }
+    .pm-tile.pm-choice:not(.selected) img { opacity: .5; }
+
+    /* stays in reach while the photos scroll */
+    .pm-sticky {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        background: var(--pm-bg);
+        border-bottom: 1px solid var(--pm-border);
+    }
+    .pm-badge-new {
+        background: var(--pm-accent-soft);
+        color: var(--pm-accent-text);
+        border-radius: 999px;
+        padding: 2px 9px;
+        font-size: 11.5px;
+        font-weight: 700;
     }
     .pm-tile-skeleton {
         background: var(--pm-skeleton);
@@ -429,27 +468,28 @@ def apply() -> None:
     ui.colors(primary="#F29559")
 
     ui.button.default_props("unelevated no-caps").default_classes("pm-btn")
-    # NiceGUI gives every button Quasar's `color=primary`, whose !important background
+    # NiceGUI gives every button and chip Quasar's `color=primary`, whose !important background
     # beats the quiet styles (pm-btn-ghost, pm-btn-sm, pm-icon-btn, pm-chip). Without it
-    # each button looks the way its class says.
-    _drop_quasar_button_color()
+    # each one looks the way its class says.
+    _drop_quasar_color(ui.button)
+    _drop_quasar_color(ui.chip)
     ui.input.default_props("outlined dense")
     ui.select.default_props("outlined dense")
     ui.chip.default_classes("pm-chip")
     ui.menu.default_classes("pm-panel")
 
 
-def _drop_quasar_button_color() -> None:
-    if getattr(ui.button, "_pm_plain", False):
+def _drop_quasar_color(kind: Any) -> None:
+    if getattr(kind, "_pm_plain", False):
         return
-    original = ui.button.__init__
+    original = kind.__init__
 
-    def plain_init(self: ui.button, *args: Any, **kwargs: Any) -> None:
+    def plain_init(self: Any, *args: Any, **kwargs: Any) -> None:
         kwargs.setdefault("color", None)
         original(self, *args, **kwargs)
 
-    ui.button.__init__ = plain_init  # type: ignore[method-assign]
-    ui.button._pm_plain = True  # type: ignore[attr-defined]
+    kind.__init__ = plain_init
+    kind._pm_plain = True
 
 
 def ghost_button(text: str = "", *, icon: str | None = None, on_click: ClickHandler = None) -> ui.button:

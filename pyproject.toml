@@ -1,6 +1,6 @@
 [project]
 name = "piqshelf"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first photo management for macOS"
 requires-python = ">=3.14"
 dependencies = [
@@ -13,6 +13,7 @@ dependencies = [
     "reportlab>=4.2.0",
     "opencv-python>=4.10,<5.1",
     "httpx>=0.27",
+    "pyobjc-framework-Cocoa>=10.0; sys_platform == 'darwin'",
     "pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'",
     "mlx>=0.20; sys_platform == 'darwin'",
     "mlx-embeddings>=0.1.0; sys_platform == 'darwin'",
@@ -80,6 +81,7 @@ ignore_imports = [
     "photomanager.services.people -> photomanager.data.*",
     "photomanager.services.people -> photomanager.indexing.*",
     "photomanager.services.people -> photomanager.ai.*",
+    "photomanager.services.share -> photomanager.data.*",
     "photomanager.services.print_service -> photomanager.data.*",
     "photomanager.services.print_service -> photomanager.printing.*",
     "photomanager.indexing.pipeline -> photomanager.data.*",
