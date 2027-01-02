@@ -16,6 +16,7 @@ from photomanager.domain.enums import PhotoStatus
 from photomanager.domain.jobs import JobProgress
 from photomanager.indexing.pipeline import process_file
 from photomanager.indexing.scanner import scan_files
+from photomanager.system.raw import is_raw
 
 _FILE_EVERY = 5.0  # seconds between giving new photos their folder
 
@@ -63,6 +64,7 @@ def run_sync(
     if not root.is_dir():
         raise FileNotFoundError(f"{root} was disconnected")
 
+    todo.sort(key=is_raw)  # the JPEG of a shot first, so that its RAW file finds it
     progress.total, progress.done = len(todo), 0
     start_time = last_filed = time.monotonic()
     newest = repo.newest_id()
@@ -121,6 +123,8 @@ def _reason(exc: Exception, path: Path) -> str:
             return "The file is empty"
     except OSError:
         return "The file can't be opened"
+    if is_raw(path) and not isinstance(exc, PermissionError):
+        return "This RAW file is damaged, or from a camera PiqShelf doesn't know yet"
     if isinstance(exc, UnidentifiedImageError):
         return "This isn't a picture, or it is damaged"
     if isinstance(exc, PermissionError):

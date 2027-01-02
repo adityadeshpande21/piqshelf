@@ -4,9 +4,21 @@ SCHEMA_VERSION = 8
 # once, keeping their tags, albums and favorites. 1: upright thumbnails, HEIC details.
 META_VERSION = 1
 
-SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({
-    ".jpg", ".jpeg", ".png", ".heic", ".heif", ".tif", ".tiff", ".webp",
+RAW_EXTENSIONS: frozenset[str] = frozenset({
+    ".cr3", ".cr2", ".crw",  # Canon
+    ".nef", ".nrw",  # Nikon
+    ".arw", ".srf", ".sr2",  # Sony
+    ".dng",  # Adobe, Apple ProRAW, Samsung, Google, Leica, Ricoh, DJI
+    ".raf",  # Fujifilm
+    ".rw2", ".rwl",  # Panasonic, Leica
+    ".orf",  # Olympus
+    ".pef",  # Pentax
+    ".srw",  # Samsung
+    ".3fr", ".fff", ".iiq", ".mos", ".mrw", ".erf", ".x3f", ".kdc", ".dcr", ".mef",
 })
+SUPPORTED_EXTENSIONS: frozenset[str] = RAW_EXTENSIONS | {
+    ".jpg", ".jpeg", ".png", ".heic", ".heif", ".hif", ".tif", ".tiff", ".webp",
+}
 
 # 512px so tiles stay crisp on Retina (2x) displays at ~200 CSS-px cell widths
 THUMB_SIZE: tuple[int, int] = (512, 512)
