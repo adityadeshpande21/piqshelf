@@ -24,7 +24,7 @@ def make_db(tmp_path: Path):
 def make_settings(tmp_path: Path) -> Settings:
     source = tmp_path / "photos"
     source.mkdir()
-    settings = Settings(source_path=source)
+    settings = Settings(data_dir=tmp_path / "mac")
     settings.prints_dir.mkdir(parents=True, exist_ok=True)
     return settings
 
@@ -67,7 +67,7 @@ def test_render_runs_as_a_background_job_and_writes_a_pdf(tmp_path: Path) -> Non
     settings = make_settings(tmp_path)
     runner = JobRunner()
 
-    photo_path = settings.source_path / "photo1.jpg"  # type: ignore[operator]
+    photo_path = tmp_path / "photos" / "photo1.jpg"
     shutil.copy(FIXTURES / "photo1.jpg", photo_path)
     photo_id = insert_photo(photo_repo, photo_path)
 

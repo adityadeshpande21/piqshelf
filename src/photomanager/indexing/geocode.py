@@ -12,7 +12,8 @@ def reverse_geocode(lat: float | None, lon: float | None) -> str | None:
     if lat is None or lon is None or not _geocoder_available:
         return None
     try:
-        results = _rg.search([(lat, lon)], verbose=False)  # type: ignore[attr-defined]
+        # mode=1: in this process. The default starts worker processes for every photo.
+        results = _rg.search([(lat, lon)], mode=1, verbose=False)
         if results:
             r = results[0]
             city = r.get("name", "")

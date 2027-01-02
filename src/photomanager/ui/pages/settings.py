@@ -7,8 +7,10 @@ from nicegui import ui
 from photomanager.domain.enums import EmbedderState, JobKind, JobState
 from photomanager.services import lifecycle as svc
 from photomanager.services import photos as photo_svc
+from photomanager.services import sources as sources_svc
 from photomanager.services.context import AppContext
 from photomanager.ui import theme
+from photomanager.ui.components.confirm_dialog import open_confirm_dialog
 from photomanager.ui.components.progress_banner import ProgressBanner
 from photomanager.ui.native_dialogs import pick_folder
 
@@ -17,7 +19,7 @@ def render_settings(
     ctx: AppContext,
     dark_mode_el: ui.dark_mode,
     on_back: Callable[[], None],
-    on_change_folder: Callable[[], None],
+    on_no_folders: Callable[[], None],
 ) -> None:
     repo = ctx.write_repo()
 
@@ -34,13 +36,7 @@ def render_settings(
         ProgressBanner(ctx.runner)
 
         with ui.column().classes("max-w-lg px-8 py-6 gap-6"):
-            # Source folder
-            with ui.card().classes("pm-card w-full p-4 gap-3"):
-                ui.label("Photos Folder").classes("pm-body-strong")
-                ui.label(str(ctx.settings.source_path or "Not set")).classes(
-                    "pm-caption font-mono break-all"
-                )
-                theme.ghost_button("Change Folder", on_click=on_change_folder)
+            _folders_card(ctx, on_no_folders)
 
             # Appearance
             with ui.card().classes("pm-card w-full p-4 gap-3"):
@@ -67,10 +63,10 @@ def render_settings(
                 ).classes("pm-caption")
 
                 def do_sync() -> None:
-                    if ctx.settings.source_path is None:
-                        ui.notify("No photos folder configured", color="warning")
+                    if not any(s.connected for s, _ in sources_svc.list_folders(ctx.settings)):
+                        ui.notify("None of your photo folders is connected", color="warning")
                         return
-                    svc.sync_now(ctx.settings, repo, ctx.tagger, ctx.runner)
+                    svc.sync_now(ctx.settings, repo, ctx.tagger, ctx.runner, ctx.face_finder)
                     ui.notify("Sync started", color="positive")
 
                 ui.button("Sync Now", icon="sync", on_click=do_sync)
@@ -145,8 +141,8 @@ def render_settings(
                     return f"Ready — all {total} photos embedded. Use the description box in Library."
 
                 def do_prepare_semantic() -> None:
-                    if ctx.settings.source_path is None:
-                        ui.notify("No photos folder configured", color="warning")
+                    if not any(s.connected for s, _ in sources_svc.list_folders(ctx.settings)):
+                        ui.notify("None of your photo folders is connected", color="warning")
                         return
                     svc.prepare_semantic_search(
                         ctx.settings,
@@ -192,3 +188,71 @@ def render_settings(
                     last_embed_state[0] = progress.state
 
                 ui.timer(2.0, _tick)
+
+
+def _folders_card(ctx: AppContext, on_no_folders: Callable[[], None]) -> None:
+    """Every photo folder in the library, and where the library itself is."""
+    with ui.card().classes("pm-card w-full p-4 gap-3"):
+        ui.label("Photo Folders").classes("pm-body-strong")
+        rows = ui.column().classes("w-full gap-3")
+        with ui.row().classes("items-center gap-2"):
+            theme.ghost_button("Add a folder", icon="create_new_folder", on_click=lambda: add())
+        ui.separator()
+        ui.label(
+            "Names, faces, tags, albums and prints are kept on this Mac, in one library for all "
+            "folders. A copy is made every day. If you use Time Machine, it includes them too."
+        ).classes("pm-caption")
+        ui.label(str(ctx.settings.db_path)).classes("pm-caption font-mono break-all")
+
+    def draw() -> None:
+        rows.clear()
+        with rows:
+            for source, count in sources_svc.list_folders(ctx.settings):
+                with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                    ui.icon("folder" if source.connected else "link_off", size="sm").style(
+                        f"color: var({'--pm-accent' if source.connected else '--pm-text-muted'})"
+                    )
+                    with ui.column().classes("flex-1 min-w-0 gap-0"):
+                        ui.label(source.label).classes("pm-body").style("overflow-wrap: anywhere")
+                        state = "" if source.connected else ", not connected"
+                        ui.label(f"{count:,} photos{state}").classes("pm-caption")
+                        ui.label(str(source.path)).classes("pm-caption font-mono break-all")
+                    ui.button(
+                        "Remove", on_click=lambda _, i=source.id, n=source.label: remove(i, n)
+                    ).classes(remove="pm-btn", add="pm-btn-sm")
+
+    async def add() -> None:
+        folder = await pick_folder()
+        if folder is None:
+            return
+        try:
+            source = sources_svc.add_folder(folder, ctx.settings)
+        except (ValueError, PermissionError) as exc:
+            ui.notify(str(exc), color="warning")
+            return
+        if ctx.runner.is_running():
+            ui.notify(f"{source.label} is next, once the current scan is done")
+        svc.resume_pending(ctx.settings, ctx.write_repo(), ctx.tagger, ctx.runner, ctx.face_finder)
+        draw()
+
+    def remove(source_id: int, label: str) -> None:
+        def yes() -> None:
+            if ctx.runner.is_running():
+                ui.notify("PiqShelf is still scanning. Try again when it's done.", color="warning")
+                return
+            sources_svc.remove_folder(source_id, ctx.settings)
+            ctx.invalidate_searcher()
+            if sources_svc.list_folders(ctx.settings):
+                draw()
+            else:
+                on_no_folders()
+
+        open_confirm_dialog(
+            title=f"Remove {label}?",
+            body="PiqShelf forgets the tags, albums, favorites and names in these photos. "
+            "The photos themselves stay where they are.",
+            confirm_label="Remove folder",
+            on_confirm=yes,
+        )
+
+    draw()

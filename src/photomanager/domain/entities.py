@@ -8,6 +8,20 @@ from photomanager.domain.enums import FitMode, PhotoStatus
 
 
 @dataclass
+class Source:
+    """A folder of photos, on the Mac or on any drive."""
+
+    id: int
+    path: Path
+    label: str
+    volume_id: str | None = None  # the drive's own id, which survives renaming it
+    inside: str | None = None  # where the folder is on that drive
+    connected: bool = True
+    unfinished: bool = False  # a scan is due or was cut short
+    thumbs_on_mac: bool = False  # the drive can't be written to
+
+
+@dataclass
 class Photo:
     id: int
     content_hash: str
@@ -23,8 +37,10 @@ class Photo:
     camera: str | None = None
     width: int | None = None
     height: int | None = None
+    meta_version: int = 0
     thumb_path: str | None = None
     favorite: bool = False
+    source_id: int | None = None
     indexed_at: datetime | None = None
     embedding: bytes | None = None
 
@@ -81,6 +97,7 @@ class Placement:
 
 @dataclass
 class ExifData:
+    orientation: int = 1
     taken_at: datetime | None = None
     latitude: float | None = None
     longitude: float | None = None

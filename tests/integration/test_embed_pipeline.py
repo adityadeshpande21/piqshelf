@@ -53,9 +53,8 @@ def photo_library(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def settings(tmp_path: Path, photo_library: Path) -> Settings:
-    s = Settings(source_path=photo_library)
-    s.photoindex_dir.mkdir(parents=True, exist_ok=True)
-    s.thumbs_dir.mkdir(parents=True, exist_ok=True)
+    s = Settings(data_dir=tmp_path / "mac")
+    s.app_data_dir.mkdir()
     return s
 
 

@@ -2,24 +2,20 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from PIL import Image
-from PIL.ExifTags import TAGS
+from PIL.ExifTags import IFD, TAGS
 
 from photomanager.domain.entities import ExifData
-
-try:
-    from pillow_heif import register_heif_opener
-    register_heif_opener()
-except ImportError:
-    pass
+from photomanager.system.images import orientation_of
 
 _EXIF_DATETIME_FMT = "%Y:%m:%d %H:%M:%S"
 
 
-def _parse_gps(gps_info: dict) -> tuple[float | None, float | None]:
+def _parse_gps(gps_info: dict[int, Any]) -> tuple[float | None, float | None]:
     try:
-        def dms_to_decimal(dms: tuple, ref: str) -> float:
+        def dms_to_decimal(dms: tuple[Any, ...], ref: str) -> float:
             d, m, s = float(dms[0]), float(dms[1]), float(dms[2])
             val = d + m / 60 + s / 3600
             if ref in ("S", "W"):
@@ -29,43 +25,44 @@ def _parse_gps(gps_info: dict) -> tuple[float | None, float | None]:
         lat = dms_to_decimal(gps_info[2], gps_info[1])
         lon = dms_to_decimal(gps_info[4], gps_info[3])
         return lat, lon
-    except (KeyError, TypeError, ZeroDivisionError):
+    except (KeyError, TypeError, ValueError, IndexError, ZeroDivisionError):
         return None, None
 
 
+def _text(value: object) -> str:
+    return str(value or "").replace("\x00", "").strip()
+
+
 def extract_exif(path: Path) -> ExifData:
+    """Date, place and camera for any format Pillow can open, HEIC included, with
+    width and height as the photo is seen (after turning it the right way up)."""
     try:
         with Image.open(path) as img:
             width, height = img.size
-            raw_exif = img._getexif() if hasattr(img, "_getexif") else None
+            orientation = orientation_of(img)
+            raw = img.getexif()
+            main = {TAGS.get(k, k): v for k, v in raw.items()}
+            detail = {TAGS.get(k, k): v for k, v in raw.get_ifd(IFD.Exif).items()}
+            gps = raw.get_ifd(IFD.GPSInfo)
     except Exception:
         return ExifData()
 
-    if not raw_exif:
-        return ExifData(width=width, height=height)
-
-    exif: dict = {TAGS.get(k, k): v for k, v in raw_exif.items()}
+    if orientation >= 5:
+        width, height = height, width
 
     taken_at: datetime | None = None
     for key in ("DateTimeOriginal", "DateTime", "DateTimeDigitized"):
-        if key in exif:
-            try:
-                taken_at = datetime.strptime(exif[key], _EXIF_DATETIME_FMT).replace(
-                    tzinfo=UTC
-                )
-                break
-            except ValueError:
-                continue
+        value = _text(detail.get(key) or main.get(key))
+        try:
+            taken_at = datetime.strptime(value, _EXIF_DATETIME_FMT).replace(tzinfo=UTC)
+            break
+        except ValueError:
+            continue
 
-    lat, lon = None, None
-    if "GPSInfo" in exif:
-        lat, lon = _parse_gps(exif["GPSInfo"])
+    lat, lon = _parse_gps(gps) if gps else (None, None)
 
-    camera: str | None = None
-    make = exif.get("Make", "").strip()
-    model = exif.get("Model", "").strip()
-    if make or model:
-        camera = f"{make} {model}".strip() if make and model else (make or model)
+    make, model = _text(main.get("Make")), _text(main.get("Model"))
+    camera = f"{make} {model}".strip() or None
 
     return ExifData(
         taken_at=taken_at,
@@ -74,4 +71,5 @@ def extract_exif(path: Path) -> ExifData:
         camera=camera,
         width=width,
         height=height,
+        orientation=orientation,
     )

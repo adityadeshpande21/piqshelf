@@ -4,16 +4,18 @@ import threading
 from dataclasses import dataclass, field
 
 from photomanager.ai import provider_factory
-from photomanager.ai.protocols import EmbedderProvider, TaggerProvider
+from photomanager.ai.protocols import EmbedderProvider, FaceProvider, TaggerProvider
 from photomanager.config.settings import Settings
 from photomanager.data.album_repository import AlbumRepository
 from photomanager.data.connection import get_read_connection, get_write_connection
+from photomanager.data.people_repository import PeopleRepository
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.data.print_repository import PrintAlbumRepository
-from photomanager.data.schema import ensure_schema
+from photomanager.data.share_repository import ShareRepository
 from photomanager.data.tag_repository import TagRepository
 from photomanager.domain.enums import EmbedderState
 from photomanager.search.semantic import SemanticSearcher
+from photomanager.services import sources as sources_svc
 from photomanager.system.job_runner import JobRunner
 from photomanager.system.source_monitor import SourceMonitor
 
@@ -24,6 +26,7 @@ class AppContext:
     runner: JobRunner
     tagger: TaggerProvider
     embedder: EmbedderProvider
+    face_finder: FaceProvider
     monitor: SourceMonitor
     embedder_state: EmbedderState = field(default=EmbedderState.LOADING, init=False)
     embedder_error: str | None = field(default=None, init=False)
@@ -71,6 +74,14 @@ class AppContext:
         conn = repo._conn if repo else get_write_connection(self.settings.db_path)
         return PrintAlbumRepository(conn)
 
+    def people_repo(self, repo: PhotoRepository | None = None) -> PeopleRepository:
+        conn = repo._conn if repo else get_write_connection(self.settings.db_path)
+        return PeopleRepository(conn)
+
+    def share_repo(self, repo: PhotoRepository | None = None) -> ShareRepository:
+        conn = repo._conn if repo else get_write_connection(self.settings.db_path)
+        return ShareRepository(conn)
+
     def searcher(self) -> SemanticSearcher:
         """Lazily built on first semantic query and cached. Call invalidate_searcher()
         after an embedding pass completes so the next query rebuilds the matrix."""
@@ -87,13 +98,16 @@ def create_context() -> AppContext:
     runner = JobRunner()
     tagger: TaggerProvider = provider_factory.select_tagger()
     embedder: EmbedderProvider = provider_factory.select_embedder(settings)
-    monitor = SourceMonitor(settings)
+    monitor = SourceMonitor()
 
-    if settings.source_path is not None and settings.db_path.exists():
-        conn = get_write_connection(settings.db_path)
-        ensure_schema(conn)
-        conn.close()
+    sources_svc.open_library(settings)
+    sources_svc.refresh(settings, monitor)
 
     return AppContext(
-        settings=settings, runner=runner, tagger=tagger, embedder=embedder, monitor=monitor
+        settings=settings,
+        runner=runner,
+        tagger=tagger,
+        embedder=embedder,
+        face_finder=provider_factory.select_face_finder(settings),
+        monitor=monitor,
     )

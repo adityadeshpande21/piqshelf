@@ -5,6 +5,19 @@ import sqlite3
 from photomanager.config.constants import SCHEMA_VERSION, SCHEMA_VERSION_KEY
 
 SCHEMA_DDL = """
+-- Photo folders. One library covers all of them, on any number of drives.
+CREATE TABLE IF NOT EXISTS source (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    path          TEXT NOT NULL UNIQUE,
+    label         TEXT NOT NULL,
+    volume_id     TEXT,
+    inside        TEXT,
+    connected     INTEGER NOT NULL DEFAULT 1,
+    unfinished    INTEGER NOT NULL DEFAULT 1,
+    thumbs_on_mac INTEGER NOT NULL DEFAULT 0,
+    added_at      INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS photo (
     id           INTEGER PRIMARY KEY,
     content_hash TEXT NOT NULL UNIQUE,
@@ -31,6 +44,16 @@ CREATE INDEX IF NOT EXISTS idx_photo_place  ON photo(place);
 CREATE INDEX IF NOT EXISTS idx_photo_camera ON photo(camera);
 CREATE INDEX IF NOT EXISTS idx_photo_status ON photo(status);
 CREATE INDEX IF NOT EXISTS idx_photo_hash   ON photo(content_hash);
+CREATE INDEX IF NOT EXISTS idx_photo_path   ON photo(path);
+
+-- Further files with exactly the same contents as a photo.
+CREATE TABLE IF NOT EXISTS photo_copy (
+    path      TEXT PRIMARY KEY,
+    photo_id  INTEGER NOT NULL REFERENCES photo(id) ON DELETE CASCADE,
+    mtime     INTEGER NOT NULL,
+    filesize  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_copy_photo ON photo_copy(photo_id);
 
 CREATE TABLE IF NOT EXISTS tag (
     id         INTEGER PRIMARY KEY,
@@ -64,6 +87,54 @@ CREATE TABLE IF NOT EXISTS album_photo (
     added_at INTEGER NOT NULL,
     PRIMARY KEY (album_id, photo_id)
 );
+
+-- A person is a group of faces. name is NULL until the user says who it is. hidden = 1:
+-- the user doesn't want to see this group (a stranger, a statue).
+CREATE TABLE IF NOT EXISTS person (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT,
+    hidden     INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+
+-- sure = 1: the user said who this is. 0: the app thinks so.
+CREATE TABLE IF NOT EXISTS face (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    photo_id  INTEGER NOT NULL REFERENCES photo(id) ON DELETE CASCADE,
+    x         REAL NOT NULL,
+    y         REAL NOT NULL,
+    w         REAL NOT NULL,
+    h         REAL NOT NULL,
+    score     REAL NOT NULL,
+    px        REAL NOT NULL,
+    turn      REAL,
+    person_id INTEGER REFERENCES person(id) ON DELETE SET NULL,
+    sure      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_face_photo  ON face(photo_id);
+CREATE INDEX IF NOT EXISTS idx_face_person ON face(person_id, photo_id);
+
+CREATE TABLE IF NOT EXISTS face_vector (
+    face_id INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE,
+    vector  BLOB NOT NULL
+);
+
+-- Corrections: this face is not this person. Never suggested again.
+CREATE TABLE IF NOT EXISTS not_person (
+    face_id   INTEGER NOT NULL REFERENCES face(id)   ON DELETE CASCADE,
+    person_id INTEGER NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+    PRIMARY KEY (face_id, person_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_not_person ON not_person(person_id);
+
+-- Photos already sent to a person, so that next time only the new ones are offered.
+CREATE TABLE IF NOT EXISTS shared_photo (
+    person_id INTEGER NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+    photo_id  INTEGER NOT NULL REFERENCES photo(id)  ON DELETE CASCADE,
+    sent_at   INTEGER NOT NULL,
+    PRIMARY KEY (person_id, photo_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_shared_photo ON shared_photo(photo_id);
 
 CREATE TABLE IF NOT EXISTS app_state (
     key   TEXT PRIMARY KEY,
@@ -120,6 +191,12 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, column_ddl
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_DDL)
+    _ensure_column(conn, "photo", "source_id", "INTEGER REFERENCES source(id)")
+    _ensure_column(conn, "photo_copy", "source_id", "INTEGER REFERENCES source(id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_photo_source ON photo(source_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_copy_source ON photo_copy(source_id)")
+    _ensure_column(conn, "photo", "meta_version", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "photo", "faces_version", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "print_album", "border_width_mm", "REAL NOT NULL DEFAULT 0.0")
     _ensure_column(conn, "print_album", "border_color", "TEXT NOT NULL DEFAULT '#FFFFFF'")
     conn.execute(

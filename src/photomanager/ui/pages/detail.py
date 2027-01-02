@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from nicegui import ui
@@ -21,7 +22,7 @@ def render_detail(
     photo_id: int,
     ctx: AppContext,
     photo_ids_in_view: list[int],
-    on_close: object,
+    on_close: Callable[[], None] | None,
 ) -> None:
     """Two-column lightbox: image left, metadata panel right."""
     repo = ctx.write_repo()
@@ -37,11 +38,15 @@ def render_detail(
 
     with ui.dialog().props("maximized") as dialog:
         dialog.open()
-        with ui.row().classes("w-full h-full gap-0").style("background: var(--pm-bg)"):
+        if on_close is not None:
+            # Who is in a photo may have changed while it was open.
+            dialog.on("hide", lambda: on_close())
+        with ui.row().classes("w-full h-full gap-0 no-wrap").style("background: var(--pm-bg)"):
             # ── Left: image + nav ──────────────────────────────────────────
             with ui.column().classes("flex-1 items-center justify-center relative"):
-                img_el = ui.image(_image_source(photo)).classes(
-                    "max-h-screen max-w-full object-contain"
+                # The whole photo, never cropped, whatever its shape.
+                img_el = ui.image(_image_source(photo)).props("fit=contain").classes(
+                    "w-full h-screen"
                 )
 
                 def go_prev() -> None:
@@ -63,8 +68,8 @@ def render_detail(
                 ).style("bottom: 20px; left: 50%; transform: translateX(-50%)")
 
             # ── Right: metadata panel ──────────────────────────────────────
-            with ui.column().classes("overflow-y-auto p-4 gap-4").style(
-                "width: 236px; background: var(--pm-surface)"
+            with ui.column().classes("overflow-y-auto p-4 gap-4 h-screen shrink-0").style(
+                "width: 264px; background: var(--pm-surface)"
             ):
                 theme.icon_button("close", on_click=dialog.close).classes("self-end")
 
@@ -82,6 +87,7 @@ def render_detail(
 
 
 def _build_meta(col, photo, repo, tag_repo, album_repo, ctx: AppContext, fav_pill_container) -> None:
+    from photomanager.ui.components.photo_people import photo_people
     from photomanager.ui.components.tag_editor import TagEditor
 
     with fav_pill_container:
@@ -94,6 +100,8 @@ def _build_meta(col, photo, repo, tag_repo, album_repo, ctx: AppContext, fav_pil
         _meta_row("camera_alt", photo.camera or "Unknown camera")
 
         ui.separator()
+
+        photo_people(photo, ctx)
 
         # Tags
         ui.label("Tags").classes("pm-eyebrow")

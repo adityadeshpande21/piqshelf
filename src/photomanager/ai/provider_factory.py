@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from photomanager.ai.null_provider import NullEmbedder, NullTagger
-from photomanager.ai.protocols import EmbedderProvider, TaggerProvider
+from photomanager.ai.protocols import EmbedderProvider, FaceProvider, TaggerProvider
 from photomanager.config.settings import Settings
 
 
@@ -28,3 +28,10 @@ def select_embedder(settings: Settings) -> EmbedderProvider:
     except Exception:
         # Not Apple Silicon, mlx/mlx-embeddings missing, or init failure.
         return NullEmbedder()
+
+
+def select_face_finder(settings: Settings) -> FaceProvider:
+    """Works on any platform; the models are downloaded only when the user asks for people."""
+    from photomanager.ai.face_provider import FaceFinder
+
+    return FaceFinder(settings.models_dir)

@@ -17,7 +17,10 @@ class TagSource(StrEnum):
 class JobKind(StrEnum):
     SCAN = "scan"
     SYNC = "sync"
+    IMPORT = "import"
     EMBED = "embed"
+    FACES = "faces"
+    GROUP = "group"
     RENDER = "render"
 
 

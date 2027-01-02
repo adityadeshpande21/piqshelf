@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from photomanager.domain.entities import Album, Photo
 from photomanager.search.filters import Page
+from photomanager.search.query_builder import here
 
 
 class AlbumRepository:
@@ -74,10 +75,10 @@ class AlbumRepository:
     def photos_in(self, album_id: int, page: Page) -> list[Photo]:
         from photomanager.data.photo_repository import _row_to_photo
         rows = self._conn.execute(
-            """
+            f"""
             SELECT p.* FROM photo p
             JOIN album_photo ap ON p.id = ap.photo_id
-            WHERE ap.album_id = ?
+            WHERE ap.album_id = ? AND {here('p')}
             ORDER BY ap.added_at DESC
             LIMIT ? OFFSET ?
             """,
@@ -87,7 +88,9 @@ class AlbumRepository:
 
     def count_in(self, album_id: int) -> int:
         row = self._conn.execute(
-            "SELECT COUNT(*) FROM album_photo WHERE album_id = ?", (album_id,)
+            "SELECT COUNT(*) FROM album_photo ap JOIN photo p ON p.id = ap.photo_id "
+            f"WHERE ap.album_id = ? AND {here('p')}",
+            (album_id,),
         ).fetchone()
         return int(row[0])
 
