@@ -35,6 +35,10 @@ class Settings:
         return self.photoindex_dir / "thumbs"
 
     @property
+    def prints_dir(self) -> Path:
+        return self.photoindex_dir / "prints"
+
+    @property
     def models_dir(self) -> Path:
         # AI models belong to the app (one copy per machine), NOT to the photo
         # library -- switching photo folders must not re-download the model, and
