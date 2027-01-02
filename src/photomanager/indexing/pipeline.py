@@ -6,21 +6,27 @@ from pathlib import Path
 from photomanager.config.constants import META_VERSION
 from photomanager.config.settings import Settings
 from photomanager.data.photo_repository import PhotoRepository
-from photomanager.domain.entities import Photo, Source
+from photomanager.domain.entities import ExifData, Photo, Source
 from photomanager.domain.enums import PhotoStatus
 from photomanager.indexing.exif import extract_exif
 from photomanager.indexing.geocode import reverse_geocode
 from photomanager.indexing.hasher import compute_hash, fast_path_changed
 from photomanager.indexing.thumbnails import generate_thumbnail
+from photomanager.system.raw import is_raw
 
 
 def _read_photo(
-    path: Path, content_hash: str, settings: Settings, source: Source | None, refresh: bool = False
+    path: Path,
+    content_hash: str,
+    settings: Settings,
+    source: Source | None,
+    refresh: bool = False,
+    exif: ExifData | None = None,
 ) -> Photo:
     """Everything the file itself says. `refresh` also redoes a thumbnail that an older
     version may have saved sideways."""
     st = path.stat()
-    exif = extract_exif(path)
+    exif = exif or extract_exif(path)
     thumb_path: str | None
     try:
         thumb_path = generate_thumbnail(
@@ -120,12 +126,23 @@ def process_file(
     if copy is not None:
         repo.remove_copy(str(path))  # used to be a copy, but its contents changed
 
-    photo = _read_photo(path, content_hash, settings, source)
+    exif = extract_exif(path)
+    twin = repo.other_format_of(path, exif) if same is None and here is None else None
+    if twin is not None and is_raw(path):
+        repo.add_copy(twin.id, path, mtime, filesize, source_id)  # shown already, as the JPEG
+        return twin
 
-    if same is not None:
+    photo = _read_photo(path, content_hash, settings, source, exif=exif)
+
+    if twin is not None:
+        # The JPEG of a RAW photo: made by the camera, or by the user, who may have edited it.
+        repo.rewrite(twin.id, photo)
+        repo.add_copy(twin.id, twin.path, twin.mtime, twin.filesize, twin.source_id)
+        photo_id = twin.id
+    elif same is not None:
         repo.rewrite(same.id, photo)  # touched, back after going missing, or never finished
         photo_id = same.id
-    elif here is not None and _is_edit(here, photo) and not repo.copies_of(here.id):
+    elif here is not None and _is_edit(here, photo) and not _has_exact_copy(repo, here):
         repo.rewrite(here.id, photo)
         photo_id = here.id
     else:
@@ -134,6 +151,11 @@ def process_file(
         photo_id = repo.upsert(photo)
 
     return _stored(repo, photo_id)
+
+
+def _has_exact_copy(repo: PhotoRepository, photo: Photo) -> bool:
+    """The RAW file of a JPEG is kept as its copy too, but isn't the same file."""
+    return any(is_raw(copy) == is_raw(photo.path) for copy, _ in repo.copies_of(photo.id))
 
 
 def _is_edit(before: Photo, now: Photo) -> bool:

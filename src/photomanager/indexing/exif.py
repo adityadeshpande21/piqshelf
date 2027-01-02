@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from PIL.ExifTags import IFD, TAGS
 from photomanager.domain.entities import ExifData
 from photomanager.domain.names import date_from_name
 from photomanager.system.images import orientation_of
+from photomanager.system.raw import is_raw, raw_details
 
 _EXIF_DATETIME_FMT = "%Y:%m:%d %H:%M:%S"
 
@@ -34,17 +36,25 @@ def _text(value: object) -> str:
     return str(value or "").replace("\x00", "").strip()
 
 
+def _named(tags: Mapping[int, Any]) -> dict[str | int, Any]:
+    return {TAGS.get(k, k): v for k, v in tags.items()}
+
+
 def extract_exif(path: Path) -> ExifData:
-    """Date, place and camera for any format Pillow can open, HEIC included, with
+    """Date, place and camera for any format the app can open, HEIC and camera RAW included, with
     width and height as the photo is seen (after turning it the right way up)."""
     try:
-        with Image.open(path) as img:
-            width, height = img.size
-            orientation = orientation_of(img)
-            raw = img.getexif()
-            main = {TAGS.get(k, k): v for k, v in raw.items()}
-            detail = {TAGS.get(k, k): v for k, v in raw.get_ifd(IFD.Exif).items()}
-            gps = raw.get_ifd(IFD.GPSInfo)
+        if is_raw(path):
+            file = raw_details(path)
+            main, detail, gps = _named(file.main), _named(file.detail), file.gps
+            width, height, orientation = file.width, file.height, 1  # as it is seen
+        else:
+            with Image.open(path) as img:
+                width, height = img.size
+                orientation = orientation_of(img)
+                raw = img.getexif()
+                main, detail = _named(raw), _named(raw.get_ifd(IFD.Exif))
+                gps = raw.get_ifd(IFD.GPSInfo)
     except Exception:
         return ExifData()
 

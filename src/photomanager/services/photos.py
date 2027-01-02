@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+from photomanager.config.constants import RAW_EXTENSIONS
 from photomanager.data.album_repository import AlbumRepository
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.domain.entities import Album, Photo
@@ -31,6 +34,13 @@ def add_to_album(album_id: int, photo_ids: list[int], album_repo: AlbumRepositor
 def remove_from_album(album_id: int, photo_ids: list[int], album_repo: AlbumRepository) -> None:
     for photo_id in photo_ids:
         album_repo.remove_photo(album_id, photo_id)
+
+
+def raw_files_of(photo: Photo, repo: PhotoRepository) -> list[Path]:
+    """The RAW files the camera saved along with this JPEG."""
+    if photo.path.suffix.lower() in RAW_EXTENSIONS:
+        return []
+    return [path for path, _ in repo.copies_of(photo.id) if path.suffix.lower() in RAW_EXTENSIONS]
 
 
 def duplicate_report(repo: PhotoRepository) -> list[list[Photo]]:

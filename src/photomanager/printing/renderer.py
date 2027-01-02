@@ -53,7 +53,7 @@ def _inset_slot(slot: SlotRect, border_mm: float) -> SlotRect:
 def _compose_slot_image(photo_path: Path, placement: Placement, slot: SlotRect) -> Image.Image:
     px_w, px_h = _slot_px_size(slot)
 
-    img = open_upright(photo_path)
+    img = open_upright(photo_path, at_least=round(max(px_w, px_h) * max(placement.zoom, 1.0)))
 
     if placement.rotation:
         img = img.rotate(-placement.rotation, expand=True)

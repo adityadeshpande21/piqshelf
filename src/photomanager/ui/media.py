@@ -20,6 +20,7 @@ _WEB = Path(__file__).parent / "web"
 _FOREVER = {"Cache-Control": "private, max-age=31536000, immutable"}
 _AS_IT_IS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 _LARGEST = 3000
+_SHARP = 1080  # pixels on the short side; most RAW files have a JPEG of this size ready
 
 
 def thumb(photo_id: int | None, version: str = "0") -> str:
@@ -50,8 +51,8 @@ def install(ctx: AppContext) -> None:
         kind = _AS_IT_IS.get(path.suffix.lower())
         if kind:
             return FileResponse(path, media_type=kind, headers=_FOREVER)
-        try:  # HEIC and TIFF, which not every window can show
-            image = open_upright(path)
+        try:  # HEIC, TIFF and camera RAW, which a window can't show by itself
+            image = open_upright(path, at_least=_SHARP)
         except Exception:
             return Response(status_code=404)
         image.thumbnail((_LARGEST, _LARGEST))
