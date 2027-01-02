@@ -11,11 +11,11 @@ from photomanager.data.connection import get_read_connection, get_write_connecti
 from photomanager.data.people_repository import PeopleRepository
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.data.print_repository import PrintAlbumRepository
-from photomanager.data.schema import ensure_schema
 from photomanager.data.share_repository import ShareRepository
 from photomanager.data.tag_repository import TagRepository
 from photomanager.domain.enums import EmbedderState
 from photomanager.search.semantic import SemanticSearcher
+from photomanager.services import sources as sources_svc
 from photomanager.system.job_runner import JobRunner
 from photomanager.system.source_monitor import SourceMonitor
 
@@ -98,12 +98,10 @@ def create_context() -> AppContext:
     runner = JobRunner()
     tagger: TaggerProvider = provider_factory.select_tagger()
     embedder: EmbedderProvider = provider_factory.select_embedder(settings)
-    monitor = SourceMonitor(settings)
+    monitor = SourceMonitor()
 
-    if settings.source_path is not None and settings.db_path.exists():
-        conn = get_write_connection(settings.db_path)
-        ensure_schema(conn)
-        conn.close()
+    sources_svc.open_library(settings)
+    sources_svc.refresh(settings, monitor)
 
     return AppContext(
         settings=settings,

@@ -25,8 +25,8 @@ class Library:
     def __init__(self, tmp: Path) -> None:
         self.root = tmp / "drive"
         self.root.mkdir()
-        self.settings = Settings(source_path=self.root)
-        self.settings.photoindex_dir.mkdir()
+        self.settings = Settings(data_dir=tmp / "mac")
+        self.settings.app_data_dir.mkdir()
         self.conn = get_write_connection(self.settings.db_path)
         ensure_schema(self.conn)
         self.photos, self.people = PhotoRepository(self.conn), PeopleRepository(self.conn)

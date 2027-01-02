@@ -55,7 +55,10 @@ class ProgressBanner:
             self._label.set_text(f"Stopped: {progress.current_file}")
             return
 
-        if progress.kind in (JobKind.FACES, JobKind.GROUP):
+        if progress.kind == JobKind.IMPORT:
+            self._progress_bar.set_value(0)
+            self._label.set_text(f"Moving the old library in {progress.current_file} to this Mac…")
+        elif progress.kind in (JobKind.FACES, JobKind.GROUP):
             self._show_people(progress)
         elif progress.total and progress.total > 0:
             ratio = progress.done / progress.total

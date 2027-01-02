@@ -46,11 +46,11 @@ Each decision below was made in docs 01–06; collected here with the "why" so t
 | # | Decision | Rationale | Consequence |
 |---|---|---|---|
 | AD-1 | **UI-agnostic core**; UI talks only to `services` | Lets the UI be swapped (Streamlit→NiceGUI→native someday) and lets the core be unit-tested headless | `ui` may not import `data`/`indexing`/`ai`; enforced by an import-linter rule in CI |
-| AD-2 | **Index + thumbnails live on the source** under `.photoindex/` | Library is portable — plug the drive into any machine and everything is there | App is only functional when the source is connected (AD-6) |
+| AD-2 *(replaced by AD-17, doc 16)* | **Index + thumbnails live on the source** under `.photoindex/` | Library is portable — plug the drive into any machine and everything is there | App is only functional when the source is connected (AD-6) |
 | AD-3 | **Content-hash identity**, not path | Tags/favorites/albums must survive folder reorganization (US-6.4) | Curation keys off stable `photo.id`; moves are path updates, never delete+create |
 | AD-4 | **Hash fast-path**: path+size+mtime pre-check, full hash only on change | Avoids hashing 100k files every scan while keeping move/dedup detection reliable | Slightly more scan logic; big I/O saving |
 | AD-5 | **AI behind a provider interface** with a no-op fallback | Quarantines Mac-only code (pyobjc/MLX); app runs anywhere; Phase 2 slots in without touching Phase 1 | Core depends on an interface, never on Apple frameworks directly |
-| AD-6 | **Source-connected-only**, no Mac-side cache | Keeps the "originals + index both on the drive" model clean; removes a whole partial-availability mode | Disconnected → one "reconnect your source" state, no degraded browse |
+| AD-6 *(replaced by AD-18, doc 16)* | **Source-connected-only**, no Mac-side cache | Keeps the "originals + index both on the drive" model clean; removes a whole partial-availability mode | Disconnected → one "reconnect your source" state, no degraded browse |
 | AD-7 | **Thumbnails as files**, not DB blobs | Keeps the DB small and lazy-loading cheap (~2.5 GB thumbs at 100k photos) | `photo.thumb_path` points into `.photoindex/thumbs/` |
 | AD-8 | **Brute-force vector search** (Phase 2), no vector DB | At ≤100k photos the embedding matrix fits in memory; cosine scan is <1s | Simpler stack; revisit only past ~1M photos |
 | AD-9 | **Albums are consequence-free** | A superficial grouping layer must never endanger photos | Enforced structurally: cascade runs album→album_photo only, never to photo |

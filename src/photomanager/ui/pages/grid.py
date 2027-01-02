@@ -8,6 +8,7 @@ from nicegui import ui
 from photomanager.domain.enums import EmbedderState
 from photomanager.search.filters import FilterSet, Page
 from photomanager.services import photos as photo_svc
+from photomanager.services import sources as sources_svc
 from photomanager.services.context import AppContext
 from photomanager.ui import theme
 from photomanager.ui.components.photo_grid import PhotoGrid
@@ -146,6 +147,18 @@ def render_grid(ctx: AppContext, on_share: Callable[[list[int]], None] | None = 
             )
 
         ProgressBanner(ctx.runner)
+        folders = sources_svc.list_folders(ctx.settings)
+        away = [(s, n) for s, n in folders if not s.connected]
+        if away:
+            with ui.row().classes("pm-warn-row mx-6 mt-3"):
+                ui.icon("link_off", size="xs")
+                names = ", ".join(s.label for s, _ in away)
+                count = sum(n for _, n in away)
+                ui.label(
+                    f"{names} isn't connected. Plug in the drive to see its {count:,} photos."
+                    if len(away) == 1
+                    else f"{names} aren't connected. Plug in the drives to see their {count:,} photos."
+                )
 
         toolbar_row = ui.row().classes("w-full px-6 py-2 items-center").style(
             "border-bottom: 1px solid var(--pm-border)"
@@ -154,5 +167,20 @@ def render_grid(ctx: AppContext, on_share: Callable[[list[int]], None] | None = 
 
         grid = PhotoGrid(fetch, on_photo_click, on_selection_change=render_bulk_bar)
         grid_ref.append(grid)
+
+    was_busy, last_count = [ctx.runner.is_running()], [repo.count(current_filters[0])]
+
+    def watch() -> None:
+        """Photos show up while the first scan runs, and everything new once a scan is done."""
+        busy = ctx.runner.is_running()
+        finished, was_busy[0] = was_busy[0] and not busy, busy
+        if grid.has_selection or not (finished or (busy and last_count[0] < 60)):
+            return
+        count = repo.count(current_filters[0])
+        if count != last_count[0]:
+            last_count[0] = count
+            grid.refresh(current_filters[0])
+
+    ui.timer(3.0, watch)
 
     ui.keyboard(on_key=_on_key)

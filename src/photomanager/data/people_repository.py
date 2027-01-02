@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from photomanager.domain.entities import Photo
 from photomanager.domain.faces import MIN_PIXELS, MIN_SCORE, Face, FoundFace, Grouping, Person
 from photomanager.search.filters import Page
+from photomanager.search.query_builder import here
 
 FACES_VERSION = 1  # bump to have every photo looked at again
 _USABLE = f"f.score >= {MIN_SCORE} AND f.px >= {MIN_PIXELS}"
@@ -37,13 +38,13 @@ class PeopleRepository:
 
     def unseen_count(self) -> int:
         row = self._conn.execute(
-            "SELECT COUNT(*) FROM photo WHERE status = 'indexed' AND faces_version < ?", (FACES_VERSION,)
+            f"SELECT COUNT(*) FROM photo WHERE {here()} AND faces_version < ?", (FACES_VERSION,)
         ).fetchone()
         return int(row[0])
 
     def unseen(self, after: int, limit: int) -> list[tuple[int, str]]:
         rows = self._conn.execute(
-            "SELECT id, path FROM photo WHERE status = 'indexed' AND faces_version < ? AND id > ? "
+            f"SELECT id, path FROM photo WHERE {here()} AND faces_version < ? AND id > ? "
             "ORDER BY id LIMIT ?",
             (FACES_VERSION, after, limit),
         ).fetchall()
@@ -212,12 +213,20 @@ class PeopleRepository:
         from photomanager.data.photo_repository import _row_to_photo
 
         rows = self._conn.execute(
-            "SELECT * FROM photo WHERE status = 'indexed' "
+            f"SELECT * FROM photo WHERE {here()} "
             "AND id IN (SELECT photo_id FROM face WHERE person_id = ?) "
             "ORDER BY taken_at DESC NULLS LAST, id DESC LIMIT ? OFFSET ?",
             (person_id, page.limit, page.offset),
         ).fetchall()
         return [_row_to_photo(r) for r in rows]
+
+    def count_here(self, person_id: int) -> int:
+        """A person's photos that can be opened now; the rest is on drives that are away."""
+        row = self._conn.execute(
+            f"SELECT COUNT(*) FROM photo WHERE {here()} AND id IN (SELECT photo_id FROM face WHERE person_id = ?)",
+            (person_id,),
+        ).fetchone()
+        return int(row[0])
 
     # ---- what the user says ----
 

@@ -16,6 +16,7 @@ from photomanager.data.connection import get_read_connection, get_write_connecti
 from photomanager.data.people_repository import PeopleRepository
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.data.share_repository import ShareRepository
+from photomanager.data.source_repository import SourceRepository
 from photomanager.domain.entities import Photo
 from photomanager.domain.enums import JobKind
 from photomanager.domain.faces import Face, Person
@@ -58,7 +59,6 @@ def people_job(settings: Settings, finder: FaceProvider) -> Job:
     """Finds faces in photos that are new or changed, then sorts them into people."""
 
     def _job(progress: JobProgress, pause_event: threading.Event) -> None:
-        assert settings.source_path is not None
         progress.kind = JobKind.FACES
         progress.done, progress.total, progress.eta_seconds = 0, None, None
         if not finder.is_ready():
@@ -73,7 +73,8 @@ def people_job(settings: Settings, finder: FaceProvider) -> Job:
             people, state = PeopleRepository(conn), PhotoRepository(conn)
             if people.unseen_count():
                 state.set_app_state(FACES_STALE_KEY, "1")  # so a run cut short still gets grouped
-                run_face_pass(settings.source_path, people, finder, progress, pause_event)
+                folders = [s.path for s in SourceRepository(conn).all() if s.connected]
+                run_face_pass(folders, people, finder, progress, pause_event)
             if state.get_app_state(FACES_STALE_KEY):
                 progress.kind = JobKind.GROUP
                 run_grouping(people, state, progress)
@@ -196,8 +197,7 @@ def people_page(settings: Settings, groups: int, with_hidden: bool) -> PeoplePag
 
 
 def person_photos(person_id: int, page: Page, people: PeopleRepository) -> tuple[list[Photo], int]:
-    person = people.get(person_id)
-    return people.photos_of(person_id, page), person.photo_count if person else 0
+    return people.photos_of(person_id, page), people.count_here(person_id)
 
 
 def face_pictures(face_ids: list[int], settings: Settings) -> dict[int, Path]:

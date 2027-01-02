@@ -1,6 +1,6 @@
 [project]
 name = "piqshelf"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local-first photo management for macOS"
 requires-python = ">=3.14"
 dependencies = [
@@ -81,6 +81,7 @@ ignore_imports = [
     "photomanager.services.people -> photomanager.data.*",
     "photomanager.services.people -> photomanager.indexing.*",
     "photomanager.services.people -> photomanager.ai.*",
+    "photomanager.services.sources -> photomanager.data.*",
     "photomanager.services.share -> photomanager.data.*",
     "photomanager.services.print_service -> photomanager.data.*",
     "photomanager.services.print_service -> photomanager.printing.*",

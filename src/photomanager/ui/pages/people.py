@@ -277,6 +277,13 @@ def render_person(
             ui.notify(f"{_photos(n)} removed from {name}")
             refresh()
 
+        away = person.photo_count - people.count_here(person_id)
+        if away > 0:
+            with ui.row().classes("pm-warn-row mx-6 mt-4"):
+                ui.icon("link_off", size="xs")
+                ui.label(
+                    f"{away:,} more photo{'s' if away != 1 else ''} of {name} on a drive that isn't connected"
+                )
         draw_toolbar(set())
         grid_ref.append(PhotoGrid(fetch, open_photo, on_selection_change=draw_toolbar))
 

@@ -1,34 +1,36 @@
+import json
 from pathlib import Path
 
 from photomanager.config.settings import Settings
+from photomanager.domain.entities import Source
 
 
-def test_settings_paths(tmp_path: Path) -> None:
-    s = Settings(source_path=tmp_path)
-    assert s.photoindex_dir == tmp_path / ".piqshelf"
-    assert s.db_path == tmp_path / ".piqshelf" / "index.db"
-    assert s.thumbs_dir == tmp_path / ".piqshelf" / "thumbs"
-
-
-def test_settings_no_source() -> None:
+def test_one_library_on_the_mac(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     s = Settings()
-    try:
-        _ = s.photoindex_dir
-        assert False, "Expected ValueError"
-    except ValueError:
-        pass
+    support = tmp_path / "Library" / "Application Support" / "PiqShelf"
+    assert s.db_path == support / "library.db"
+    assert s.faces_dir.parent == s.prints_dir.parent == support
 
 
-def test_settings_save_load(tmp_path: Path) -> None:
-    import json
+def test_thumbnails_stay_beside_the_photos(tmp_path: Path) -> None:
+    s = Settings(data_dir=tmp_path / "mac")
+    drive = Source(id=1, path=tmp_path / "drive", label="drive")
+    assert s.thumbs_for(drive) == tmp_path / "drive" / ".piqshelf" / "thumbs"
+    drive.thumbs_on_mac = True
+    assert s.thumbs_for(drive) == tmp_path / "mac" / "thumbs"
 
-    config_dir = tmp_path / "appdata"
-    config_dir.mkdir()
-    config_file = config_dir / "config.json"
-    config_file.write_text(json.dumps({"source_path": str(tmp_path)}))
 
-    # Simulate what Settings.load() does
-    data = json.loads(config_file.read_text())
-    loaded = Settings()
-    loaded.source_path = Path(data["source_path"])
-    assert loaded.source_path == tmp_path
+def test_settings_save_and_load(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    Settings(dark_mode=True, find_people=True).save()
+    loaded = Settings.load()
+    assert loaded.dark_mode is True and loaded.find_people and loaded.legacy_source is None
+
+
+def test_folder_from_an_older_version(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    config = Settings().config_file
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"source_path": "/Volumes/Photos/Family"}))
+    assert Settings.load().legacy_source == Path("/Volumes/Photos/Family")

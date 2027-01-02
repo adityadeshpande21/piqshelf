@@ -55,6 +55,10 @@ class PhotoGrid:
     def _has_more(self) -> bool:
         return self._offset < self._total
 
+    @property
+    def has_selection(self) -> bool:
+        return self._select_mode or bool(self._selected)
+
     def _load_next_page(self) -> None:
         if self._loading:
             return

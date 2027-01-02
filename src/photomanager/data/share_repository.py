@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from photomanager.domain.entities import Photo
+from photomanager.search.query_builder import here
 
 
 class ShareRepository:
@@ -31,7 +32,7 @@ class ShareRepository:
     def photo_ids(self, person_id: int, only_new: bool) -> list[int]:
         """A person's photos, newest first. only_new leaves out what they already have."""
         rows = self._conn.execute(
-            "SELECT p.id FROM photo p WHERE p.status = 'indexed' "
+            f"SELECT p.id FROM photo p WHERE {here('p')} "
             "AND p.id IN (SELECT photo_id FROM face WHERE person_id = ?1) "
             + (
                 "AND NOT EXISTS (SELECT 1 FROM shared_photo s WHERE s.person_id = ?1 AND s.photo_id = p.id) "
@@ -48,7 +49,7 @@ class ShareRepository:
         sent = self._conn.execute("SELECT DISTINCT person_id FROM shared_photo").fetchall()
         rows = self._conn.execute(
             "SELECT f.person_id AS person, COUNT(DISTINCT f.photo_id) AS n FROM face f "
-            "JOIN photo p ON p.id = f.photo_id AND p.status = 'indexed' "
+            f"JOIN photo p ON p.id = f.photo_id AND {here('p')} "
             "WHERE f.person_id IN (SELECT DISTINCT person_id FROM shared_photo) "
             "AND NOT EXISTS (SELECT 1 FROM shared_photo s WHERE s.person_id = f.person_id AND s.photo_id = f.photo_id) "
             "GROUP BY f.person_id"
