@@ -4,10 +4,11 @@ import threading
 from dataclasses import dataclass, field
 
 from photomanager.ai import provider_factory
-from photomanager.ai.protocols import EmbedderProvider, TaggerProvider
+from photomanager.ai.protocols import EmbedderProvider, FaceProvider, TaggerProvider
 from photomanager.config.settings import Settings
 from photomanager.data.album_repository import AlbumRepository
 from photomanager.data.connection import get_read_connection, get_write_connection
+from photomanager.data.people_repository import PeopleRepository
 from photomanager.data.photo_repository import PhotoRepository
 from photomanager.data.print_repository import PrintAlbumRepository
 from photomanager.data.schema import ensure_schema
@@ -24,6 +25,7 @@ class AppContext:
     runner: JobRunner
     tagger: TaggerProvider
     embedder: EmbedderProvider
+    face_finder: FaceProvider
     monitor: SourceMonitor
     embedder_state: EmbedderState = field(default=EmbedderState.LOADING, init=False)
     embedder_error: str | None = field(default=None, init=False)
@@ -71,6 +73,10 @@ class AppContext:
         conn = repo._conn if repo else get_write_connection(self.settings.db_path)
         return PrintAlbumRepository(conn)
 
+    def people_repo(self, repo: PhotoRepository | None = None) -> PeopleRepository:
+        conn = repo._conn if repo else get_write_connection(self.settings.db_path)
+        return PeopleRepository(conn)
+
     def searcher(self) -> SemanticSearcher:
         """Lazily built on first semantic query and cached. Call invalidate_searcher()
         after an embedding pass completes so the next query rebuilds the matrix."""
@@ -95,5 +101,10 @@ def create_context() -> AppContext:
         conn.close()
 
     return AppContext(
-        settings=settings, runner=runner, tagger=tagger, embedder=embedder, monitor=monitor
+        settings=settings,
+        runner=runner,
+        tagger=tagger,
+        embedder=embedder,
+        face_finder=provider_factory.select_face_finder(settings),
+        monitor=monitor,
     )

@@ -70,7 +70,7 @@ def render_settings(
                     if ctx.settings.source_path is None:
                         ui.notify("No photos folder configured", color="warning")
                         return
-                    svc.sync_now(ctx.settings, repo, ctx.tagger, ctx.runner)
+                    svc.sync_now(ctx.settings, repo, ctx.tagger, ctx.runner, ctx.face_finder)
                     ui.notify("Sync started", color="positive")
 
                 ui.button("Sync Now", icon="sync", on_click=do_sync)

@@ -10,6 +10,7 @@ class Settings:
     source_path: Path | None = None
     thumb_size: tuple[int, int] = field(default_factory=lambda: (256, 256))
     dark_mode: bool | None = None  # None follows the system's light/dark preference
+    find_people: bool = False  # the user agreed to look for faces
     models_dir_override: Path | None = None  # None -> default app_data_dir/models
 
     @property
@@ -35,6 +36,10 @@ class Settings:
         return self.photoindex_dir / "thumbs"
 
     @property
+    def faces_dir(self) -> Path:
+        return self.photoindex_dir / "faces"
+
+    @property
     def prints_dir(self) -> Path:
         return self.photoindex_dir / "prints"
 
@@ -52,6 +57,7 @@ class Settings:
         data: dict[str, str | bool | None] = {
             "source_path": str(self.source_path) if self.source_path else None,
             "dark_mode": self.dark_mode,
+            "find_people": self.find_people,
             "models_dir_override": str(self.models_dir_override)
             if self.models_dir_override
             else None,
@@ -69,6 +75,7 @@ class Settings:
                     settings.source_path = Path(data["source_path"])
                 if "dark_mode" in data:
                     settings.dark_mode = data["dark_mode"]
+                settings.find_people = bool(data.get("find_people"))
                 if data.get("models_dir_override"):
                     settings.models_dir_override = Path(data["models_dir_override"])
             except (json.JSONDecodeError, KeyError):

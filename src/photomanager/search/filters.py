@@ -16,6 +16,7 @@ class FilterSet:
     date_range: DateRange | None = None
     place: str | None = None
     tags: list[str] = field(default_factory=list)
+    people: list[int] = field(default_factory=list)  # every one of them is in the photo
     camera: str | None = None
     favorite_only: bool = False
     semantic_query: str | None = None

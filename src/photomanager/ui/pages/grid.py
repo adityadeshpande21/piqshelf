@@ -55,7 +55,7 @@ def render_grid(ctx: AppContext) -> None:
         toolbar_row.clear()
         with toolbar_row:
             from photomanager.ui.components.filter_panel import FilterPanel
-            FilterPanel(repo, tag_repo, on_filter_change)
+            FilterPanel(repo, tag_repo, on_filter_change, ctx.people_repo(write_repo))
 
     def render_bulk_bar(selected: set[int]) -> None:
         if not selected:

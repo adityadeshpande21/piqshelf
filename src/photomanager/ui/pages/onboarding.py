@@ -32,8 +32,15 @@ def render_onboarding(ctx: AppContext, on_done: Callable[[], None]) -> None:
                 status_label.set_text(str(exc))
                 return
 
+            ctx.settings.find_people = bool(want_people.value)
+            ctx.settings.save()
             repo = ctx.write_repo()
-            svc.start_indexing(ctx.settings, repo, ctx.tagger, ctx.runner)
+            svc.start_indexing(ctx.settings, repo, ctx.tagger, ctx.runner, ctx.face_finder)
             on_done()
 
+        want_people = ui.checkbox("Find people too", value=True)
+        ui.label(
+            "Faces are found and compared on this Mac only. The first time, this downloads two "
+            "small face models (39 MB)."
+        ).classes("pm-caption text-center max-w-md").style("margin-top: -22px")
         ui.button("Choose Photos Folder", on_click=pick_folder).props("size=lg")

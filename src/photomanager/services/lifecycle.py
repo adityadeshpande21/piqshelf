@@ -5,7 +5,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from photomanager.ai.protocols import EmbedderProvider, TaggerProvider
+from photomanager.ai.protocols import EmbedderProvider, FaceProvider, TaggerProvider
 from photomanager.config.constants import SCAN_CURSOR_KEY
 from photomanager.config.settings import Settings
 from photomanager.data.connection import get_write_connection
@@ -16,6 +16,7 @@ from photomanager.domain.enums import JobKind
 from photomanager.domain.jobs import JobProgress
 from photomanager.indexing.embed_pipeline import run_embedding_pass
 from photomanager.indexing.sync import run_sync
+from photomanager.services import people as people_svc
 from photomanager.system.job_runner import JobRunner
 
 
@@ -74,24 +75,34 @@ def index_exists(settings: Settings) -> bool:
 
 
 def start_indexing(
-    settings: Settings, repo: PhotoRepository, tagger: TaggerProvider, runner: JobRunner
+    settings: Settings,
+    repo: PhotoRepository,
+    tagger: TaggerProvider,
+    runner: JobRunner,
+    finder: FaceProvider | None = None,
 ) -> None:
     """The first scan of a folder. Choosing a folder that was scanned before only picks up
     what changed."""
-    _submit_sync(settings, tagger, runner, JobKind.SCAN)
+    _submit_sync(settings, tagger, runner, JobKind.SCAN, finder)
 
 
 def resume_pending(
-    settings: Settings, repo: PhotoRepository, tagger: TaggerProvider, runner: JobRunner
+    settings: Settings,
+    repo: PhotoRepository,
+    tagger: TaggerProvider,
+    runner: JobRunner,
+    finder: FaceProvider | None = None,
 ) -> bool:
-    """Called at launch: finishes a scan that was interrupted, and reads photos again that
-    an older version of the app read incompletely."""
+    """Called at launch: finishes work that was interrupted, and reads photos again that an
+    older version of the app read incompletely."""
     if runner.is_running():
         return False
-    if not repo.get_app_state(SCAN_CURSOR_KEY) and not repo.outdated_count():
-        return False
-    _submit_sync(settings, tagger, runner, JobKind.SYNC)
-    return True
+    if repo.get_app_state(SCAN_CURSOR_KEY) or repo.outdated_count():
+        _submit_sync(settings, tagger, runner, JobKind.SYNC, finder)
+        return True
+    if finder is not None and people_svc.is_waiting(settings, repo):
+        return people_svc.find_people(settings, finder, runner)
+    return False
 
 
 def pause_indexing(runner: JobRunner) -> None:
@@ -103,14 +114,23 @@ def resume_indexing(runner: JobRunner) -> None:
 
 
 def sync_now(
-    settings: Settings, repo: PhotoRepository, tagger: TaggerProvider, runner: JobRunner
+    settings: Settings,
+    repo: PhotoRepository,
+    tagger: TaggerProvider,
+    runner: JobRunner,
+    finder: FaceProvider | None = None,
 ) -> None:
-    _submit_sync(settings, tagger, runner, JobKind.SYNC)
+    _submit_sync(settings, tagger, runner, JobKind.SYNC, finder)
 
 
 def _submit_sync(
-    settings: Settings, tagger: TaggerProvider, runner: JobRunner, kind: JobKind
+    settings: Settings,
+    tagger: TaggerProvider,
+    runner: JobRunner,
+    kind: JobKind,
+    finder: FaceProvider | None,
 ) -> None:
+    """Scans, and then looks for people in what is new if the user wants that."""
     if runner.is_running():
         return
     assert settings.source_path is not None
@@ -130,6 +150,8 @@ def _submit_sync(
             )
         finally:
             write_conn.close()
+        if finder is not None and settings.find_people:
+            people_svc.people_job(settings, finder)(progress, pause_event)
 
     runner.submit(_sync_job, kind)
 

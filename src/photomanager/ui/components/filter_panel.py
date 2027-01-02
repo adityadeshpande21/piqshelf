@@ -10,14 +10,16 @@ from photomanager.search.filters import DateRange, FilterSet
 
 
 class FilterPanel:
-    """Four filter chips (Date, Place, Tag, Camera) that live in the grid header."""
+    """Filter chips (Date, People, Place, Tag, Camera) that live in the grid header."""
 
     def __init__(
         self,
         repo: Any,
         tag_repo: Any,
         on_filter_change: Callable[[FilterSet], None],
+        people_repo: Any = None,
     ) -> None:
+        self._people_repo = people_repo
         self._repo = repo
         self._tag_repo = tag_repo
         self._on_change = on_filter_change
@@ -27,6 +29,7 @@ class FilterPanel:
     def _render(self) -> None:
         with ui.row().classes("items-center gap-2 flex-wrap"):
             self._render_date_chip()
+            self._render_people_chip()
             self._render_place_chip()
             self._render_tag_chip()
             self._render_camera_chip()
@@ -92,6 +95,27 @@ class FilterPanel:
         self._date_start.value = None
         self._date_end.value = None
         self._set_active(self._date_btn, False)
+        self._emit()
+
+    # ── People ────────────────────────────────────────────────────────────────
+
+    def _render_people_chip(self) -> None:
+        people = self._people_repo.named() if self._people_repo is not None else []
+        if not people:
+            return
+        self._people_btn = self._chip_button("People", "group")
+        with self._people_btn, ui.menu(), ui.column().classes("p-2 w-56 max-h-80 overflow-y-auto"):
+            ui.label("Choose two or more to find photos of them together.").classes("pm-caption px-2")
+            for person in people:
+                ui.checkbox(
+                    f"{person.name} ({person.photo_count})",
+                    on_change=lambda e, i=person.id: self._toggle_person(i, e.value),
+                ).classes("w-full")
+
+    def _toggle_person(self, person_id: int, on: bool) -> None:
+        chosen = [p for p in self._filters.people if p != person_id]
+        self._filters.people = [*chosen, person_id] if on else chosen
+        self._set_active(self._people_btn, bool(self._filters.people))
         self._emit()
 
     # ── Place ─────────────────────────────────────────────────────────────────

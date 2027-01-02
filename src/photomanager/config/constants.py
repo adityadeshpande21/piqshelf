@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 # What was read from a photo, and how. Photos stored by an older version are read again
 # once, keeping their tags, albums and favorites. 1: upright thumbnails, HEIC details.
@@ -13,4 +13,5 @@ THUMB_SIZE: tuple[int, int] = (512, 512)
 SCAN_CURSOR_KEY = "scan_cursor"
 SCHEMA_VERSION_KEY = "schema_version"
 EMBED_CURSOR_KEY = "embed_cursor"
+FACES_STALE_KEY = "faces_to_group"
 SOURCE_PATH_KEY = "source_path"

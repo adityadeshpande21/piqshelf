@@ -12,6 +12,7 @@ from photomanager.ui import theme
 from photomanager.ui.pages.albums import render_albums
 from photomanager.ui.pages.grid import render_grid
 from photomanager.ui.pages.onboarding import render_onboarding
+from photomanager.ui.pages.people import render_people, render_person
 from photomanager.ui.pages.print_albums import render_print_albums
 from photomanager.ui.pages.print_canvas import render_print_canvas
 from photomanager.ui.pages.reconnect import render_reconnect
@@ -73,6 +74,7 @@ def main() -> None:
                         )
 
                     nav_item("photo_library", "Library", active == "library", show_grid)
+                    nav_item("groups", "People", active == "people", show_people)
                     nav_item("photo_album", "Albums", active == "albums", show_albums)
                     nav_item(
                         "local_printshop", "Print albums", active == "print", show_print_albums
@@ -125,6 +127,18 @@ def main() -> None:
             with content:
                 render_grid(ctx)
 
+        def show_people() -> None:
+            root.clear()
+            content = render_chrome("people")
+            with content:
+                render_people(ctx, on_open=show_person)
+
+        def show_person(person_id: int) -> None:
+            root.clear()
+            content = render_chrome("people")
+            with content:
+                render_person(person_id, ctx, on_back=show_people, on_open=show_person)
+
         def show_albums() -> None:
             root.clear()
             content = render_chrome("albums")
@@ -172,11 +186,13 @@ def main() -> None:
             instead of failing to open a database file that no longer exists."""
             svc.choose_source(ctx.settings.source_path, ctx.settings)  # type: ignore[arg-type]
             repo = ctx.write_repo()
-            svc.start_indexing(ctx.settings, repo, ctx.tagger, ctx.runner)
+            svc.start_indexing(ctx.settings, repo, ctx.tagger, ctx.runner, ctx.face_finder)
             show_grid()
 
         def resume_and_show_grid() -> None:
-            svc.resume_pending(ctx.settings, ctx.write_repo(), ctx.tagger, ctx.runner)
+            svc.resume_pending(
+                ctx.settings, ctx.write_repo(), ctx.tagger, ctx.runner, ctx.face_finder
+            )
             show_grid()
 
         if ctx.settings.source_path is None:

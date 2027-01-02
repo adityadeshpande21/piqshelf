@@ -11,6 +11,8 @@ dependencies = [
     "reverse-geocoder>=1.5.1",
     "numpy>=1.26",
     "reportlab>=4.2.0",
+    "opencv-python>=4.10,<5.1",
+    "httpx>=0.27",
     "pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'",
     "mlx>=0.20; sys_platform == 'darwin'",
     "mlx-embeddings>=0.1.0; sys_platform == 'darwin'",
@@ -75,6 +77,9 @@ ignore_imports = [
     "photomanager.services.lifecycle -> photomanager.ai.*",
     "photomanager.services.photos -> photomanager.data.*",
     "photomanager.services.photos -> photomanager.ai.*",
+    "photomanager.services.people -> photomanager.data.*",
+    "photomanager.services.people -> photomanager.indexing.*",
+    "photomanager.services.people -> photomanager.ai.*",
     "photomanager.services.print_service -> photomanager.data.*",
     "photomanager.services.print_service -> photomanager.printing.*",
     "photomanager.indexing.pipeline -> photomanager.data.*",
@@ -85,6 +90,8 @@ ignore_imports = [
     "photomanager.indexing.embed_pipeline -> photomanager.ai.*",
     "photomanager.indexing.embed_pipeline -> photomanager.data.*",
     "photomanager.indexing.sync -> photomanager.data.*",
+    "photomanager.indexing.face_pipeline -> photomanager.data.*",
+    "photomanager.indexing.face_pipeline -> photomanager.ai.*",
 ]
 
 [[tool.importlinter.contracts]]

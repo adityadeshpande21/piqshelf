@@ -153,18 +153,20 @@ class PhotoRepository:
     def rewrite(self, photo_id: int, photo: Photo) -> None:
         """Replaces everything read from the file, and nothing the user added: the photo
         keeps its id, and so its tags, albums, favorite and prints. The search embedding
-        is dropped only if the contents changed."""
+        is dropped, and faces are looked for again, only if the contents changed."""
         self._conn.execute(
             """
             UPDATE photo SET
                 embedding = CASE WHEN content_hash = ? THEN embedding ELSE NULL END,
+                faces_version = CASE WHEN content_hash = ? THEN faces_version ELSE 0 END,
                 content_hash = ?, path = ?, filename = ?, mtime = ?, filesize = ?,
                 taken_at = ?, latitude = ?, longitude = ?, place = ?, camera = ?,
                 width = ?, height = ?, thumb_path = ?, status = ?, indexed_at = ?, meta_version = ?
             WHERE id = ?
             """,
             (
-                photo.content_hash, photo.content_hash, str(photo.path), photo.filename,
+                photo.content_hash, photo.content_hash, photo.content_hash,
+                str(photo.path), photo.filename,
                 photo.mtime, photo.filesize,
                 int(photo.taken_at.timestamp()) if photo.taken_at is not None else None,
                 photo.latitude, photo.longitude, photo.place, photo.camera,

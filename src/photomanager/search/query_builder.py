@@ -37,6 +37,10 @@ def build_where(filters: FilterSet) -> tuple[str, list[Any]]:
         )
         params.extend(t.lower() for t in filters.tags)
 
+    for person_id in filters.people:
+        clauses.append("id IN (SELECT photo_id FROM face WHERE person_id = ?)")
+        params.append(person_id)
+
     if filters.camera:
         clauses.append("camera = ?")
         params.append(filters.camera)

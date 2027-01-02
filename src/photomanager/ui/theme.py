@@ -190,6 +190,15 @@ _COMPONENTS = """
     .pm-tag-add { background: transparent; border: 1.5px dashed var(--pm-border); color: var(--pm-text-muted); }
     .pm-tag-partial { background: var(--pm-alt-bg); border: 1.5px dashed var(--pm-alt-text); color: var(--pm-alt-text); }
 
+    /* people */
+    .pm-people-grid {
+        display: grid;
+        width: 100%;
+        gap: 18px;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    }
+    .pm-people-grid.wide { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+
     /* tiles */
     .pm-tile {
         aspect-ratio: 1;
@@ -420,10 +429,27 @@ def apply() -> None:
     ui.colors(primary="#F29559")
 
     ui.button.default_props("unelevated no-caps").default_classes("pm-btn")
+    # NiceGUI gives every button Quasar's `color=primary`, whose !important background
+    # beats the quiet styles (pm-btn-ghost, pm-btn-sm, pm-icon-btn, pm-chip). Without it
+    # each button looks the way its class says.
+    _drop_quasar_button_color()
     ui.input.default_props("outlined dense")
     ui.select.default_props("outlined dense")
     ui.chip.default_classes("pm-chip")
     ui.menu.default_classes("pm-panel")
+
+
+def _drop_quasar_button_color() -> None:
+    if getattr(ui.button, "_pm_plain", False):
+        return
+    original = ui.button.__init__
+
+    def plain_init(self: ui.button, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("color", None)
+        original(self, *args, **kwargs)
+
+    ui.button.__init__ = plain_init  # type: ignore[method-assign]
+    ui.button._pm_plain = True  # type: ignore[attr-defined]
 
 
 def ghost_button(text: str = "", *, icon: str | None = None, on_click: ClickHandler = None) -> ui.button:

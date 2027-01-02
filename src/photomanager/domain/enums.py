@@ -18,6 +18,8 @@ class JobKind(StrEnum):
     SCAN = "scan"
     SYNC = "sync"
     EMBED = "embed"
+    FACES = "faces"
+    GROUP = "group"
     RENDER = "render"
 
 

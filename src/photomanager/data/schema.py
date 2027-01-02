@@ -75,6 +75,45 @@ CREATE TABLE IF NOT EXISTS album_photo (
     PRIMARY KEY (album_id, photo_id)
 );
 
+-- A person is a group of faces. name is NULL until the user says who it is. hidden = 1:
+-- the user doesn't want to see this group (a stranger, a statue).
+CREATE TABLE IF NOT EXISTS person (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT,
+    hidden     INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+
+-- sure = 1: the user said who this is. 0: the app thinks so.
+CREATE TABLE IF NOT EXISTS face (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    photo_id  INTEGER NOT NULL REFERENCES photo(id) ON DELETE CASCADE,
+    x         REAL NOT NULL,
+    y         REAL NOT NULL,
+    w         REAL NOT NULL,
+    h         REAL NOT NULL,
+    score     REAL NOT NULL,
+    px        REAL NOT NULL,
+    turn      REAL,
+    person_id INTEGER REFERENCES person(id) ON DELETE SET NULL,
+    sure      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_face_photo  ON face(photo_id);
+CREATE INDEX IF NOT EXISTS idx_face_person ON face(person_id, photo_id);
+
+CREATE TABLE IF NOT EXISTS face_vector (
+    face_id INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE,
+    vector  BLOB NOT NULL
+);
+
+-- Corrections: this face is not this person. Never suggested again.
+CREATE TABLE IF NOT EXISTS not_person (
+    face_id   INTEGER NOT NULL REFERENCES face(id)   ON DELETE CASCADE,
+    person_id INTEGER NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+    PRIMARY KEY (face_id, person_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_not_person ON not_person(person_id);
+
 CREATE TABLE IF NOT EXISTS app_state (
     key   TEXT PRIMARY KEY,
     value TEXT
@@ -131,6 +170,7 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, column_ddl
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_DDL)
     _ensure_column(conn, "photo", "meta_version", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "photo", "faces_version", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "print_album", "border_width_mm", "REAL NOT NULL DEFAULT 0.0")
     _ensure_column(conn, "print_album", "border_color", "TEXT NOT NULL DEFAULT '#FFFFFF'")
     conn.execute(
